@@ -1717,7 +1717,8 @@ class Database:
             slot = (quality_to_update.get("video_part"), quality_to_update.get("video_group"))
             stale = [q for q in existing_qualities if q.get("quality") == target_quality
                      and (q.get("video_part"), q.get("video_group")) == slot]
-            if SettingsManager.current().advanced_file_filtering and not is_personal:
+            if (SettingsManager.current().advanced_file_filtering and not is_personal
+                    and not (status or {}).get("no_tag_filter")):
                 new_sig = signature(quality_to_update.get("name") or "")
                 old = [(q, signature(q.get("name") or "")) for q in stale]
                 #----- The incoming file adds nothing over a richer stored one: keep the stored one

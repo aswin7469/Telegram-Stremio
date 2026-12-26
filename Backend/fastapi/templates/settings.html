@@ -217,6 +217,11 @@
             <label class="s-label" for="search_bot_username">Search bot username</label>
             <input type="text" class="s-input" id="search_bot_username" value="{{ settings.search_bot_username }}">
             <label class="toggle-wrap">
+                <input type="checkbox" class="toggle-input" id="allow_user_uploads" {% if settings.allow_user_uploads %}checked{% endif %}>
+                <span class="toggle-track"></span>
+                <span class="toggle-label">User uploads<br><small>Let the owner or active subscribers send videos to the bot.</small></span>
+            </label>
+            <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="replace_mode"
                     {% if settings.replace_mode %}checked{% endif %} onchange="toggleDuplicateProtection()">
                 <span class="toggle-track"></span>
@@ -1811,6 +1816,7 @@ async function saveSettings() {
 
     const payload = {
         replace_mode:                  document.getElementById('replace_mode').checked,
+        allow_user_uploads: document.getElementById('allow_user_uploads').checked,
         hide_missing_posters: document.getElementById('hide_missing_posters').checked,
         trakt_api: document.getElementById('trakt_api').value.trim(),
         search_bot_username: document.getElementById('search_bot_username').value.trim(),
@@ -1982,6 +1988,7 @@ async function refreshSettingsFromServer() {
 function renderSettings(s) {
     // Toggles
     document.getElementById('replace_mode').checked = !!s.replace_mode;
+    document.getElementById('allow_user_uploads').checked = !!s.allow_user_uploads;
     document.getElementById('hide_missing_posters').checked = !!s.hide_missing_posters;
     document.getElementById('trakt_api').value = s.trakt_api || '';
     document.getElementById('search_bot_username').value = s.search_bot_username || '';
