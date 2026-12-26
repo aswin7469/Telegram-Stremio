@@ -290,7 +290,7 @@
                 ${reviewBadge(item)}
                 ${mediaBadges(item)}
             </a>
-            <button onclick="deleteMedia(this)" data-tmdb-id="${escapeHtml(item.tmdb_id)}" data-db-index="${escapeHtml(item.db_index ?? '')}" data-title="${title}"
+            <button onclick="deleteMedia(this)" data-media-type="${mediaType}" data-tmdb-id="${escapeHtml(item.tmdb_id)}" data-db-index="${escapeHtml(item.db_index ?? '')}" data-title="${title}"
                     class="m-del" aria-label="Delete ${title}" title="Delete">
                 <i class="fa-solid fa-trash-can"></i>
             </button>
@@ -989,4 +989,82 @@
     .q-chip { position: static; font-size: .62rem; padding: 1px 6px; }
     .m-poster > div { z-index: 2; }
 </style>
+<div id="bulk-bar" class="glass-panel p-3 text-sm" style="position:sticky;bottom:8px;z-index:30;display:none">
+    <strong id="bulk-count"></strong>
+    <button type="button" class="btn-ghost px-3 py-2" data-bulk="page">Select page</button>
+    <button type="button" class="btn-ghost px-3 py-2" data-bulk="clear">Clear</button>
+    <select id="bulk-catalog" aria-label="Catalogue"></select>
+    <button type="button" class="btn-primary px-3 py-2" data-bulk="add">Add to catalogue</button>
+    <button type="button" class="btn-danger px-3 py-2" data-bulk="delete">Delete</button>
+    <div id="bulk-result" role="status" style="white-space:pre-wrap"></div>
+</div>
+<script>
+(() => {
+    const picked = new Map(), grid = document.getElementById('media-grid'), bar = document.getElementById('bulk-bar');
+    const keyOf = r => `${r.media_type}:${r.db_index}:${r.tmdb_id}`;
+    let busy = false;
+    function sync() {
+        grid.querySelectorAll('input[data-bulk-key]').forEach(c => c.checked = picked.has(c.dataset.bulkKey));
+        document.getElementById('bulk-count').textContent = `${picked.size} selected (max 100) `;
+    }
+    function decorate() {
+        grid.querySelectorAll('[data-tmdb-id][data-media-type]').forEach(btn => {
+            if (btn.dataset.bulkReady) return;
+            btn.dataset.bulkReady = '1';
+            const ref = {media_type: btn.dataset.mediaType, tmdb_id: Number(btn.dataset.tmdbId), db_index: Number(btn.dataset.dbIndex)};
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.dataset.bulkKey = keyOf(ref);
+            box.setAttribute('aria-label', 'Select title');
+            box.style.cssText = 'width:20px;height:20px;margin-right:6px';
+            box.addEventListener('click', e => e.stopPropagation());
+            box.addEventListener('change', () => {
+                if (box.checked && picked.size < 100) picked.set(box.dataset.bulkKey, ref);
+                else picked.delete(box.dataset.bulkKey);
+                sync();
+            });
+            btn.before(box);
+        });
+        bar.style.display = grid.querySelector('input[data-bulk-key]') || picked.size ? '' : 'none';
+        sync();
+    }
+    async function loadCatalogs() {
+        const data = await (await fetch('/api/media/manual-add/catalogs')).json();
+        const select = document.getElementById('bulk-catalog');
+        (data.catalogs || []).filter(c => !c.auto).forEach(c => select.add(new Option(c.name, c._id || c.id)));
+    }
+    async function run(action) {
+        if (busy || !picked.size) return;
+        const payload = {action, items: [...picked.values()]};
+        if (action === 'delete') {
+            if (!confirm(`Delete ${picked.size} titles and their Telegram files? This cannot be undone.`)) return;
+            payload.confirm_delete = true;
+        } else {
+            payload.catalog_ids = [document.getElementById('bulk-catalog').value];
+        }
+        busy = true;
+        const out = document.getElementById('bulk-result');
+        out.textContent = 'Working…';
+        try {
+            const res = await fetch('/api/media/bulk', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Failed');
+            data.results.filter(r => r.ok).forEach(r => picked.delete(keyOf(r)));
+            out.textContent = `${data.succeeded} done, ${data.failed} failed.` + data.results.filter(r => !r.ok).map(r => `\n${r.tmdb_id}: ${r.error}`).join('');
+            if (action === 'delete') loadMedia(currentPage, currentSearch);
+        } catch (e) { out.textContent = e.message; }
+        busy = false;
+        sync();
+    }
+    bar.addEventListener('click', e => {
+        const what = e.target.dataset.bulk;
+        if (what === 'page') grid.querySelectorAll('input[data-bulk-key]:not(:checked)').forEach(c => c.click());
+        else if (what === 'clear') { picked.clear(); sync(); }
+        else if (what === 'add') run('add_to_catalogs');
+        else if (what === 'delete') run('delete');
+    });
+    new MutationObserver(decorate).observe(grid, {childList: true, subtree: true});
+    loadCatalogs().catch(() => {});
+})();
+</script>
 {% endblock %}
