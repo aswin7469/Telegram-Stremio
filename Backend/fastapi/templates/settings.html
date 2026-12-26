@@ -166,34 +166,44 @@
 
         <hr class="divider">
 
-        <!-- Restart -->
-        <label class="s-label">Restart App</label>
-        <p style="font-size:0.83rem;color:var(--text-sec);margin-bottom:1rem">
-            Pulls the latest code from the upstream repo/branch above and restarts the server.
-            The web app becomes unreachable for a few seconds — this page will reconnect
-            automatically once it's back online.
-        </p>
-        <button id="restart-btn" onclick="restartApp()"
-            class="btn-danger px-6 py-2.5 text-sm">
-            <i class="fa-solid fa-power-off"></i>
-            <span>Restart Now</span>
-        </button>
+
+    </div>
+
+
+    <div class="settings-card">
+        <h2><i class="fa-solid fa-power-off"></i> Restart</h2>
+        <div class="grid-2">
+            <div><label class="s-label" for="upstream_repo">Upstream Repository</label><input type="text" id="upstream_repo" class="s-input" value="{{ settings.upstream_repo }}" placeholder="https://github.com/user/repo"></div>
+            <div><label class="s-label" for="upstream_branch">Upstream Branch</label><input type="text" id="upstream_branch" class="s-input" value="{{ settings.upstream_branch }}" placeholder="master"></div>
+        </div>
+        <hr class="divider">
+        <p style="font-size:0.83rem;color:var(--text-sec);margin-bottom:1rem">Pulls the latest code from the upstream repository and branch above, then restarts the server. The web app reconnects automatically.</p>
+        <button id="restart-btn" onclick="restartApp()" class="btn-danger px-6 py-2.5 text-sm"><i class="fa-solid fa-power-off"></i><span>Restart Now</span></button>
     </div>
 
     <!-- ── General ─────────────────────────────────────────────────────── -->
     <div class="settings-card">
         <h2><i class="fa-solid fa-sliders"></i> General</h2>
         <div class="space-y-4">
-            <div style="margin-bottom:.75rem">
-                <span class="toggle-label">Resolutions to ingest</span><br>
-                {% for resolution in ["360p","480p","720p","1080p","1440p","2160p","other"] %}
-                <label style="margin-right:.75rem"><input type="checkbox" class="ingest-resolution" value="{{ resolution }}" {% if resolution in settings.ingestion_resolutions %}checked{% endif %}> {{ resolution }}</label>
-                {% endfor %}
-            </div>
             <label class="toggle-wrap">
-                <input type="checkbox" class="toggle-input" id="allow_unknown_resolution" {% if settings.allow_unknown_resolution %}checked{% endif %}>
+                <input type="checkbox" class="toggle-input" id="allow_multipart_video" {% if settings.allow_multipart_video %}checked{% endif %}>
                 <span class="toggle-track"></span>
-                <span class="toggle-label">Allow unknown resolution<br><small>Index files with no resolution in the name, caption or video info.</small></span>
+                <span class="toggle-label">Multi-part videos<br><small>Index part1 / cd1 videos and list each part as its own stream.</small></span>
+            </label>
+            <label class="toggle-wrap">
+                <input type="checkbox" class="toggle-input" id="allow_user_uploads" {% if settings.allow_user_uploads %}checked{% endif %}>
+                <span class="toggle-track"></span>
+                <span class="toggle-label">User uploads<br><small>Let the owner or active subscribers send videos to the bot.</small></span>
+            </label>
+            <label class="toggle-wrap" id="dup-protect-wrap">
+                <input type="checkbox" class="toggle-input" id="duplicate_protection" {% if settings.duplicate_protection %}checked{% endif %}>
+                <span class="toggle-track"></span>
+                <span class="toggle-label"><strong>Duplicate Protection</strong><span style="color:var(--text-sec);font-size:0.8rem;display:block">Skip re-indexing a file that already exists (same name &amp; size). Only active when Replace Mode is off.</span></span>
+            </label>
+            <label class="toggle-wrap">
+                <input type="checkbox" class="toggle-input" id="replace_mode" {% if settings.replace_mode %}checked{% endif %} onchange="toggleDuplicateProtection()">
+                <span class="toggle-track"></span>
+                <span class="toggle-label"><strong>Replace Mode</strong><span style="color:var(--text-sec);font-size:0.8rem;display:block">Overwrite existing media entries on re-index</span></span>
             </label>
             <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="advanced_file_filtering" {% if settings.advanced_file_filtering %}checked{% endif %}>
@@ -201,58 +211,9 @@
                 <span class="toggle-label">Advanced file filtering<br><small>With Replace Mode on, keep different cuts, sources, codecs, HDR and audio at one resolution.</small></span>
             </label>
             <label class="toggle-wrap">
-                <input type="checkbox" class="toggle-input" id="allow_multipart_video" {% if settings.allow_multipart_video %}checked{% endif %}>
+                <input type="checkbox" class="toggle-input" id="hide_catalog" {% if settings.hide_catalog %}checked{% endif %}>
                 <span class="toggle-track"></span>
-                <span class="toggle-label">Multi-part videos<br><small>Index part1 / cd1 videos and list each part as its own stream.</small></span>
-            </label>
-            <label><input type="checkbox" id="pictorium_poster_enabled" {% if settings.pictorium_poster_enabled %}checked{% endif %}> Pictorium poster enabled</label>
-            <label class="s-label" for="pictorium_poster_url">Pictorium poster url</label>
-            <input type="text" class="s-input" id="pictorium_poster_url" value="{{ settings.pictorium_poster_url }}">
-            <label><input type="checkbox" id="posterplus_poster_enabled" {% if settings.posterplus_poster_enabled %}checked{% endif %}> Posterplus poster enabled</label>
-            <label class="s-label" for="posterplus_poster_url">Posterplus poster url</label>
-            <input type="text" class="s-input" id="posterplus_poster_url" value="{{ settings.posterplus_poster_url }}">
-            <label><input type="checkbox" id="hide_missing_posters" {% if settings.hide_missing_posters %}checked{% endif %}> Hide missing posters</label>
-            <label class="s-label" for="trakt_api">Trakt api</label>
-            <input type="text" class="s-input" id="trakt_api" value="{{ settings.trakt_api }}">
-            <label class="s-label" for="search_bot_username">Search bot username</label>
-            <input type="text" class="s-input" id="search_bot_username" value="{{ settings.search_bot_username }}">
-            <label class="toggle-wrap">
-                <input type="checkbox" class="toggle-input" id="allow_user_uploads" {% if settings.allow_user_uploads %}checked{% endif %}>
-                <span class="toggle-track"></span>
-                <span class="toggle-label">User uploads<br><small>Let the owner or active subscribers send videos to the bot.</small></span>
-            </label>
-            <label class="toggle-wrap">
-                <input type="checkbox" class="toggle-input" id="replace_mode"
-                    {% if settings.replace_mode %}checked{% endif %} onchange="toggleDuplicateProtection()">
-                <span class="toggle-track"></span>
-                <span class="toggle-label">
-                    <strong>Replace Mode</strong>
-                    <span style="color:var(--text-sec);font-size:0.8rem;display:block">
-                        Overwrite existing media entries on re-index
-                    </span>
-                </span>
-            </label>
-            <label class="toggle-wrap" id="dup-protect-wrap">
-                <input type="checkbox" class="toggle-input" id="duplicate_protection"
-                    {% if settings.duplicate_protection %}checked{% endif %}>
-                <span class="toggle-track"></span>
-                <span class="toggle-label">
-                    <strong>Duplicate Protection</strong>
-                    <span style="color:var(--text-sec);font-size:0.8rem;display:block">
-                        Skip re-indexing a file that already exists (same name &amp; size). Only active when Replace Mode is off.
-                    </span>
-                </span>
-            </label>
-            <label class="toggle-wrap">
-                <input type="checkbox" class="toggle-input" id="hide_catalog"
-                    {% if settings.hide_catalog %}checked{% endif %}>
-                <span class="toggle-track"></span>
-                <span class="toggle-label">
-                    <strong>Hide Catalog</strong>
-                    <span style="color:var(--text-sec);font-size:0.8rem;display:block">
-                        Hide the public Stremio catalog from unauthenticated users
-                    </span>
-                </span>
+                <span class="toggle-label"><strong>Hide Catalogue</strong><span style="color:var(--text-sec);font-size:0.8rem;display:block">Hide the public Stremio catalog from unauthenticated users</span></span>
             </label>
         </div>
     </div>
@@ -314,9 +275,10 @@
                 {% endif %}
             </p>
         </div>
+    </div>
 
-        <hr class="divider">
-
+    <div class="settings-card">
+        <h2><i class="fa-solid fa-tower-broadcast"></i> Auth Channels</h2>
         <!-- Auth Channels -->
         <label class="s-label">AUTH_CHANNELS
             <span style="font-weight:400;text-transform:none;letter-spacing:0">
@@ -353,45 +315,28 @@
     <div class="settings-card">
         <h2><i class="fa-solid fa-film"></i> Media &amp; Content</h2>
         <div class="grid-2">
-            <div>
-                <label class="s-label" for="tmdb_api">TMDB API Key</label>
-                <input type="text" id="tmdb_api" class="s-input"
-                    value="{{ settings.tmdb_api }}" autocomplete="off"
-                    placeholder="Your TMDB v3 API key" spellcheck="false">
-            </div>
-            <div>
-                <label class="s-label" for="tvdb_api">TVDB API Key</label>
-                <input type="text" id="tvdb_api" class="s-input"
-                    value="{{ settings.tvdb_api }}" autocomplete="off"
-                    placeholder="TheTVDB v4 API key (series priority)" spellcheck="false">
-            </div>
-            <div>
-                <label class="s-label" for="base_url">Base URL</label>
-                <input type="url" id="base_url" class="s-input"
-                    value="{{ settings.base_url }}"
-                    placeholder="https://your-domain.com">
-            </div>
+            <div><label class="s-label" for="tmdb_api">TMDB API Key</label><input type="text" id="tmdb_api" class="s-input" value="{{ settings.tmdb_api }}" autocomplete="off" placeholder="Your TMDB v3 API key" spellcheck="false"></div>
+            <div><label class="s-label" for="tvdb_api">TVDB API Key</label><input type="text" id="tvdb_api" class="s-input" value="{{ settings.tvdb_api }}" autocomplete="off" placeholder="TheTVDB v4 API key (series priority)" spellcheck="false"></div>
+            <div><label class="s-label" for="trakt_api">Trakt API Key</label><input type="text" id="trakt_api" class="s-input" value="{{ settings.trakt_api }}" autocomplete="off"></div>
+            <div><label class="s-label" for="base_url">Base URL</label><input type="url" id="base_url" class="s-input" value="{{ settings.base_url }}" placeholder="https://your-domain.com"></div>
+            <div><label class="s-label" for="search_bot_username">Search bot username</label><input type="text" id="search_bot_username" class="s-input" value="{{ settings.search_bot_username }}"></div>
         </div>
         <hr class="divider">
-        <div class="grid-2">
-            <div>
-                <label class="s-label" for="upstream_repo">Upstream Repo</label>
-                <input type="text" id="upstream_repo" class="s-input"
-                    value="{{ settings.upstream_repo }}"
-                    placeholder="https://github.com/user/repo">
-            </div>
-            <div>
-                <label class="s-label" for="upstream_branch">Upstream Branch</label>
-                <input type="text" id="upstream_branch" class="s-input"
-                    value="{{ settings.upstream_branch }}"
-                    placeholder="master">
-            </div>
+        <div>
+            <span class="toggle-label">Resolutions to ingest</span><br>
+            {% for resolution in ["360p","480p","720p","1080p","1440p","2160p","other"] %}
+            <label style="margin-right:.75rem"><input type="checkbox" class="ingest-resolution" value="{{ resolution }}" {% if resolution in settings.ingestion_resolutions %}checked{% endif %}> {{ resolution }}</label>
+            {% endfor %}
         </div>
+        <label class="toggle-wrap" style="margin-top:1rem">
+            <input type="checkbox" class="toggle-input" id="allow_unknown_resolution" {% if settings.allow_unknown_resolution %}checked{% endif %}>
+            <span class="toggle-track"></span><span class="toggle-label">Allow unknown resolution<br><small>Index files with no resolution in the name, caption or video info.</small></span>
+        </label>
     </div>
 
-    <!-- ── Poster Provider ─────────────────────────────────────────────── -->
+    <!-- ── Posters ─────────────────────────────────────────────────────── -->
     <div class="settings-card">
-        <h2><i class="fa-solid fa-image"></i> Poster Provider</h2>
+        <h2><i class="fa-solid fa-image"></i> Posters</h2>
         <p style="font-size:0.83rem;color:var(--text-sec);margin-bottom:1rem">
             Replace catalog posters with textless artwork. Only one provider can be active at a time.
         </p>
@@ -503,6 +448,28 @@
                 </span>
             </div>
         </div>
+
+        <hr class="divider">
+        <label class="toggle-wrap" style="margin-bottom:.75rem">
+            <input type="checkbox" class="toggle-input" id="pictorium_poster_enabled" {% if settings.pictorium_poster_enabled %}checked{% endif %} onchange="toggleSimplePosterProvider('pictorium')">
+            <span class="toggle-track"></span><span class="toggle-label"><strong>Pictorium</strong></span>
+        </label>
+        <div id="pictorium-poster-wrap" style="margin-bottom:1.25rem;{% if not settings.pictorium_poster_enabled %}display:none{% endif %}">
+            <label class="s-label" for="pictorium_poster_url">Pictorium API / poster URL</label>
+            <input type="text" class="s-input" id="pictorium_poster_url" value="{{ settings.pictorium_poster_url }}">
+        </div>
+        <label class="toggle-wrap" style="margin-bottom:.75rem">
+            <input type="checkbox" class="toggle-input" id="posterplus_poster_enabled" {% if settings.posterplus_poster_enabled %}checked{% endif %} onchange="toggleSimplePosterProvider('posterplus')">
+            <span class="toggle-track"></span><span class="toggle-label"><strong>Poster Plus</strong></span>
+        </label>
+        <div id="posterplus-poster-wrap" style="margin-bottom:1.25rem;{% if not settings.posterplus_poster_enabled %}display:none{% endif %}">
+            <label class="s-label" for="posterplus_poster_url">Poster Plus API / poster URL</label>
+            <input type="text" class="s-input" id="posterplus_poster_url" value="{{ settings.posterplus_poster_url }}">
+        </div>
+        <label class="toggle-wrap">
+            <input type="checkbox" class="toggle-input" id="hide_missing_posters" {% if settings.hide_missing_posters %}checked{% endif %}>
+            <span class="toggle-track"></span><span class="toggle-label">Hide titles with missing posters</span>
+        </label>
     </div>
 
     <!-- ── Stream Formatter ────────────────────────────────────────────── -->
@@ -1540,6 +1507,12 @@ function toggleSkipDeleteField() {
     if (!hasChannel) {
         document.getElementById('delete_on_metadata_fail').checked = false;
     }
+}
+
+function toggleSimplePosterProvider(which) {
+    const input = document.getElementById(which + '_poster_enabled');
+    const wrap = document.getElementById(which + '-poster-wrap');
+    if (input && wrap) wrap.style.display = input.checked ? '' : 'none';
 }
 
 function togglePosterProvider(which) {
