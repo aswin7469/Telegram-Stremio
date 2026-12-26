@@ -160,41 +160,71 @@ def _full_media_filename(message) -> str:
     return ""
 
 
+def _matched_provider_link(metadata_info: dict):
+    """Return a canonical link for the provider that best identifies this match."""
+    media_type = str(metadata_info.get("media_type") or "").lower()
+    imdb_id = str(metadata_info.get("imdb_id") or "").strip()
+    tmdb_id = metadata_info.get("tmdb_id")
+    tvdb_id = metadata_info.get("tvdb_id")
+    kitsu_id = metadata_info.get("kitsu_id")
+
+    def valid_numeric(value):
+        return value is not None and str(value).lstrip("-").isdigit() and int(value) > 0
+
+    if media_type == "anime" and kitsu_id is not None and str(kitsu_id).strip():
+        return f"https://kitsu.io/anime/{html.escape(str(kitsu_id), quote=True)}", "Kitsu"
+    if media_type in ("tv", "series", "anime") and valid_numeric(tvdb_id):
+        return f"https://thetvdb.com/dereferrer/series/{int(tvdb_id)}", "TVDB"
+    if imdb_id.startswith("tt"):
+        return f"https://www.imdb.com/title/{imdb_id}/", "IMDb"
+    if valid_numeric(tmdb_id):
+        path = "tv" if media_type in ("tv", "series") else "movie"
+        return f"https://www.themoviedb.org/{path}/{int(tmdb_id)}", "TMDB"
+    if kitsu_id is not None and str(kitsu_id).strip():
+        return f"https://kitsu.io/anime/{html.escape(str(kitsu_id), quote=True)}", "Kitsu"
+    return None, None
+
+
 def build_cleanup_caption(message, metadata_info: dict) -> str:
-    """Build a cleaned filename caption with file details and a metadata deeplink."""
+    """Build the canonical caption used by both live ingestion and media export."""
     media = message.video or message.document
-    full_filename = clean_filename(_full_media_filename(message))
-    if full_filename:
-        from Backend.helper.pyro import get_readable_file_size
-        size = get_readable_file_size(getattr(media, "file_size", 0) or 0)
-        chat = getattr(message, "chat", None)
-        db_name = (getattr(chat, "title", None) or getattr(chat, "username", None)
-                   or str(getattr(chat, "id", "Unknown channel")))
-        link = build_id_link(
-            metadata_info.get("imdb_id"), metadata_info.get("tmdb_id"),
-            metadata_info.get("media_type", "movie"),
-        )
-        if link:
-            filename_html = html.escape(full_filename, quote=False)
-            link_label = "IMDb" if "imdb.com" in link.lower() else "TMDb"
-            title = str(metadata_info.get("title") or metadata_info.get("title_english") or "").strip()
-            year = metadata_info.get("release_year") or metadata_info.get("year")
-            display_title = f"{title} ({year})" if title and year else title
-            if metadata_info.get("media_type") in ("tv", "series"):
-                season = metadata_info.get("season_number")
-                episode = metadata_info.get("episode_number")
-                if season is not None and episode is not None:
-                    display_title = f"{display_title} · S{int(season):02d}E{int(episode):02d}"
-            if display_title:
-                filename_html = f"{html.escape(display_title, quote=False)}\\n{filename_html}"
-            return (
-                f"{filename_html}\\n\\n"
-                f"Size: {html.escape(str(size), quote=False)}\\n"
-                f"DB: {html.escape(str(db_name), quote=False)}\\n\\n"
-                f'<a href="{html.escape(link, quote=True)}">{link_label}</a>'
-            )
-    base = (getattr(message, "caption", None) or getattr(media, "file_name", None) or "")
-    return caption_with_id(base, metadata_info)
+    raw_filename = _full_media_filename(message)
+    if not raw_filename:
+        raw_filename = str(getattr(media, "file_name", None) or "").strip()
+    if not raw_filename:
+        # Last-resort fallback to the same joined release/search title used for matching.
+        raw_filename = str(metadata_info.get("search_title") or metadata_info.get("filename") or
+                           metadata_info.get("name") or metadata_info.get("title") or "media").strip()
+    # Telegram captions should contain a real filename with an extension.
+    if not re.search(r"\.[a-z0-9]{2,5}$", raw_filename, re.I):
+        raw_filename = f"{raw_filename}.mkv"
+    raw_filename = re.sub(r"\s+", " ", raw_filename).strip()
+
+    from Backend.helper.pyro import get_readable_file_size
+    size = get_readable_file_size(getattr(media, "file_size", 0) or 0)
+    chat = getattr(message, "chat", None)
+    db_name = (getattr(chat, "title", None) or getattr(chat, "username", None)
+               or str(getattr(chat, "id", "Unknown channel")))
+
+    title = str(metadata_info.get("title") or metadata_info.get("title_english") or "").strip()
+    year = metadata_info.get("release_year") or metadata_info.get("year")
+    display_title = f"{title} {year}" if title and year else title
+    if metadata_info.get("media_type") in ("tv", "series", "anime"):
+        season = metadata_info.get("season_number")
+        episode = metadata_info.get("episode_number")
+        if season is not None and episode is not None:
+            display_title = f"{display_title} S{int(season):02d}E{int(episode):02d}"
+
+    link, link_label = _matched_provider_link(metadata_info)
+    lines = [
+        html.escape(raw_filename, quote=False),
+        f"Title: {html.escape(display_title or title or 'Unknown', quote=False)}",
+        f"Size: {html.escape(str(size), quote=False)}",
+        f"DB: {html.escape(str(db_name), quote=False)}",
+    ]
+    if link:
+        lines.append(f'<a href="{html.escape(link, quote=True)}">{link_label}</a>')
+    return "\n".join(lines)
 
 
 async def stamp_caption_with_id(message, metadata_info: dict) -> bool:

@@ -334,7 +334,7 @@ async def reingest_message(client: Client, message: Message, override_id: str | 
     if out is not None:
         out["metadata"], status = metadata_info, out.setdefault("status", {})
     if status is not None:
-        status["stamp_caption"] = bool(override_id or has_raw_ref(message.caption))
+        status["stamp_caption"] = bool(SettingsManager.current().cleanup_captions or override_id or has_raw_ref(message.caption))
     if not await _process_one(*prepared, stamp, record_failure=False, status=status):
         return {"ok": False, "reason": make_reason("insert_failed", metadata_info.get("title") or "")}
     if status and status.get("advanced_filter_skipped"):
@@ -395,7 +395,7 @@ async def file_receive_handler(client: Client, message: Message):
             await record_message_progress(message.chat.id, message.id)
             return
 
-        status = {"stamp_caption": bool(is_real_session or has_raw_ref(message.caption))}
+        status = {"stamp_caption": bool(SettingsManager.current().cleanup_captions or is_real_session or has_raw_ref(message.caption))}
         await file_queue.put((*prepared, message, status))
     except FloodWait as e:
         LOGGER.info(f"Sleeping for {str(e.value)}s")

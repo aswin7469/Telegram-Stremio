@@ -172,7 +172,7 @@ async def _iter_job_batches(types: set[str]):
         if key.startswith("storage_") and key.split("_", 1)[1].isdigit()
     )
     projection = {
-        "title": 1, "title_english": 1, "imdb_id": 1, "tmdb_id": 1,
+        "title": 1, "title_english": 1, "year": 1, "release_year": 1, "imdb_id": 1, "tmdb_id": 1, "tvdb_id": 1, "kitsu_id": 1,
         "telegram": 1, "is_anime": 1,
         "seasons.season_number": 1,
         "seasons.episodes.episode_number": 1,
@@ -221,7 +221,9 @@ async def _iter_job_batches(types: set[str]):
                 for doc in documents:
                     meta = {
                         "imdb_id": doc.get("imdb_id"), "tmdb_id": doc.get("tmdb_id"),
-                        "media_type": media_type,
+                        "tvdb_id": doc.get("tvdb_id"), "kitsu_id": doc.get("kitsu_id"),
+                        "release_year": doc.get("year") or doc.get("release_year"),
+                        "media_type": "anime" if doc.get("is_anime") else media_type,
                         "title": doc.get("title") or doc.get("title_english") or "",
                     }
                     if media_type == "movie":
