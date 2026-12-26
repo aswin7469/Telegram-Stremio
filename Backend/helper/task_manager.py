@@ -45,6 +45,7 @@ async def _resolve_peer(client, chat_id) -> bool:
 
 
 async def edit_message(chat_id: int, msg_id: int, new_caption: str, client=None):
+    client = client or StreamBot
     try:
         await client.edit_message_caption(chat_id=chat_id, message_id=msg_id, caption=new_caption, parse_mode=ParseMode.HTML)
         await sleep(2)
@@ -58,7 +59,7 @@ async def edit_message(chat_id: int, msg_id: int, new_caption: str, client=None)
         except Exception as e2:
             LOGGER.error(f"Retry after FloodWait failed while editing {msg_id} in {chat_id}: {e2}")
     except PeerIdInvalid as e:
-        if await _resolve_peer(StreamBot, chat_id):
+        if await _resolve_peer(client, chat_id):
             try:
                 await client.edit_message_caption(chat_id=chat_id, message_id=msg_id, caption=new_caption, parse_mode=ParseMode.HTML)
                 return

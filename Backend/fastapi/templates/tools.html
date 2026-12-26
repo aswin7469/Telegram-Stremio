@@ -446,7 +446,7 @@
             <h2 style="margin-bottom:0"><i class="fa-solid fa-paper-plane"></i> Export Media to Channels</h2>
             <span id="ex-status-pill" class="status-pill status-idle">Idle</span>
         </div>
-        <p class="hint mt-3 mb-4">Copy every distinct media file assigned in all connected storage databases into your destination channels. Tick <strong>Anime</strong>, <strong>Movies</strong> and/or <strong>Series</strong> on a channel to choose which titles go there: anime titles (movies and series) go to Anime channels, other movies to Movies channels, other series to Series channels. Tick several on one channel to send them all to it. Channels run one at a time and connected bots share the work. Source posts are never changed or removed. Files listed only in the Skipped Files dashboard are not included.</p>
+        <p class="hint mt-3 mb-4">Copy every distinct media file assigned in all connected storage databases into your destination channels. Select one or more <strong>resolutions</strong> on each destination channel; only files matching those resolutions will be uploaded. Resolution choices use the same list as Ingestion Settings. Channels run one at a time and connected bots share the work. Source posts are never changed or removed. Files listed only in the Skipped Files dashboard are not included.</p>
         <label class="s-label">Destination channels</label>
         <div class="ex-list" id="ex-channels"><p class="hint">Loading channels…</p></div>
         <div class="ex-add">
@@ -2131,7 +2131,7 @@ async function exAddChannel() {
     if (!id) { showToast('Paste a numeric channel ID (for example -1001234567890).', 'error', 'Export'); return; }
     if (!id.startsWith('-100')) id = '-100' + id.replace(/^-/, '');
     if (exChannels.some(c => c.id === id)) { showToast('This channel is already added.', 'error', 'Export'); return; }
-    exChannels.push({ id, title: '', anime: false, movies: false, series: false, marks: {} });
+    exChannels.push({ id, title: '', ...Object.fromEntries(EX_TYPES.map(([key]) => [key, false])), marks: {} });
     renderExportChannels();
     if (await saveExportChannels()) { input.value = ''; input.focus(); }
 }

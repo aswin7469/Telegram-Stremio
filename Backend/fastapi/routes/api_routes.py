@@ -191,14 +191,19 @@ async def list_media_api(
             }
         else:
             sort_fields = {
-                "size": [("telegram.file_size", "desc")],
+                "size": [("telegram.size", "desc")],
                 "modified": [("updated_on", "desc")],
-                "added": [("added_at", "desc")],
+                "added": [("telegram.date_added", "desc")],
             }
             if media_type == "movie":
                 resp = await db.sort_movies(sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
             else:
-                resp = await db.sort_tv_shows(sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+                tv_sort_fields = {
+                    "size": [("seasons.episodes.telegram.size", "desc")],
+                    "modified": [("updated_on", "desc")],
+                    "added": [("seasons.episodes.telegram.date_added", "desc")],
+                }
+                resp = await db.sort_tv_shows(tv_sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
         _resolve_covers(resp.get(key))
         return resp
     except Exception as e:

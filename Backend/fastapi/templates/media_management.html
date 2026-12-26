@@ -172,7 +172,8 @@
         if (isCustom) params.set('custom', '1');
         if (isReview) params.set('review', '1');
         if (page > 1) params.set('page', page);
-        if (search) params.set('search', search);\n        if (currentSort !== 'modified') params.set('sort_by', currentSort);
+        if (search) params.set('search', search);
+        if (currentSort !== 'modified') params.set('sort_by', currentSort);
         history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
     }
 
