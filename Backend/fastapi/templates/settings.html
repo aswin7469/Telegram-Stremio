@@ -205,6 +205,12 @@
                 <span class="toggle-track"></span>
                 <span class="toggle-label">Multi-part videos<br><small>Index part1 / cd1 videos and list each part as its own stream.</small></span>
             </label>
+            <label><input type="checkbox" id="pictorium_poster_enabled" {% if settings.pictorium_poster_enabled %}checked{% endif %}> Pictorium poster enabled</label>
+            <label class="s-label" for="pictorium_poster_url">Pictorium poster url</label>
+            <input type="text" class="s-input" id="pictorium_poster_url" value="{{ settings.pictorium_poster_url }}">
+            <label><input type="checkbox" id="posterplus_poster_enabled" {% if settings.posterplus_poster_enabled %}checked{% endif %}> Posterplus poster enabled</label>
+            <label class="s-label" for="posterplus_poster_url">Posterplus poster url</label>
+            <input type="text" class="s-input" id="posterplus_poster_url" value="{{ settings.posterplus_poster_url }}">
             <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="replace_mode"
                     {% if settings.replace_mode %}checked{% endif %} onchange="toggleDuplicateProtection()">
@@ -1800,6 +1806,10 @@ async function saveSettings() {
 
     const payload = {
         replace_mode:                  document.getElementById('replace_mode').checked,
+        pictorium_poster_enabled: document.getElementById('pictorium_poster_enabled').checked,
+        pictorium_poster_url: document.getElementById('pictorium_poster_url').value.trim(),
+        posterplus_poster_enabled: document.getElementById('posterplus_poster_enabled').checked,
+        posterplus_poster_url: document.getElementById('posterplus_poster_url').value.trim(),
         allow_multipart_video: document.getElementById('allow_multipart_video').checked,
         advanced_file_filtering: document.getElementById('advanced_file_filtering').checked,
         ingestion_resolutions: [...document.querySelectorAll('.ingest-resolution:checked')].map(el => el.value),
@@ -1964,6 +1974,10 @@ async function refreshSettingsFromServer() {
 function renderSettings(s) {
     // Toggles
     document.getElementById('replace_mode').checked = !!s.replace_mode;
+    document.getElementById('pictorium_poster_enabled').checked = !!s.pictorium_poster_enabled;
+    document.getElementById('pictorium_poster_url').value = s.pictorium_poster_url || '';
+    document.getElementById('posterplus_poster_enabled').checked = !!s.posterplus_poster_enabled;
+    document.getElementById('posterplus_poster_url').value = s.posterplus_poster_url || '';
     document.getElementById('allow_multipart_video').checked = !!s.allow_multipart_video;
     document.getElementById('advanced_file_filtering').checked = !!s.advanced_file_filtering;
     document.querySelectorAll('.ingest-resolution').forEach(el => { el.checked = (s.ingestion_resolutions || []).includes(el.value); });

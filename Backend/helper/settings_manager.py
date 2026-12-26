@@ -13,6 +13,10 @@ LOW_QUALITY_UPLOAD_MODES = ("off", "skip", "skip_notify")
 #----- Default values (used when nothing exists in the DB yet)
 _DEFAULTS: Dict[str, Any] = {
     "replace_mode": True,
+    "pictorium_poster_enabled": False,
+    "pictorium_poster_url": "",
+    "posterplus_poster_enabled": False,
+    "posterplus_poster_url": "",
     "forward_subscriber_messages": False,
     "allow_multipart_video": False,
     "advanced_file_filtering": False,
@@ -119,6 +123,22 @@ class Settings:
     @property
     def forward_subscriber_messages(self) -> bool:
         return bool(self._d.get("forward_subscriber_messages", False))
+
+    @property
+    def pictorium_poster_enabled(self) -> bool:
+        return bool(self._d.get("pictorium_poster_enabled", False))
+
+    @property
+    def pictorium_poster_url(self) -> str:
+        return str(self._d.get("pictorium_poster_url") or "").strip()
+
+    @property
+    def posterplus_poster_enabled(self) -> bool:
+        return bool(self._d.get("posterplus_poster_enabled", False))
+
+    @property
+    def posterplus_poster_url(self) -> str:
+        return str(self._d.get("posterplus_poster_url") or "").strip()
 
     @property
     def replace_mode(self) -> bool:
