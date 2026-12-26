@@ -68,7 +68,7 @@ async def flag_after_insert(db, metadata_info: dict, media_id) -> bool:
     if not review or not media_id:
         return False
     collection_name = "tv" if metadata_info.get("media_type") == "tv" else "movie"
-    projection = {f: 1 for f in (REVIEW_FIELD, "title", "release_year", "tmdb_id", *MANUAL_FIELDS)}
+    projection = {f: 1 for f in (REVIEW_FIELD, "title", "release_year", "tmdb_id", "telegram", "seasons", *MANUAL_FIELDS)}
     for db_index, col in _storage_collections(db, collection_name):
         doc = await col.find_one({"_id": media_id}, projection)
         if not doc:
@@ -128,7 +128,25 @@ def queue_owner_notice(doc: dict, collection_name: str, review: dict) -> None:
     _notified[key] = True
     reason = ((review.get("reasons") or [{}])[0] or {}).get("text") or "uncertain match"
     year = f" ({doc.get('release_year')})" if doc.get("release_year") else ""
-    _pending.append(f"- {doc.get('title') or 'Unknown'}{year}: {reason}")
+    file_name = next(
+        (str(q.get("name")).strip() for q in (doc.get("telegram") or []) if isinstance(q, dict) and q.get("name")),
+        "",
+    )
+    if not file_name:
+        for season in doc.get("seasons") or []:
+            for episode in season.get("episodes") or []:
+                file_name = next(
+                    (str(q.get("name")).strip() for q in (episode.get("telegram") or []) if isinstance(q, dict) and q.get("name")),
+                    "",
+                )
+                if file_name:
+                    break
+            if file_name:
+                break
+    line = f"- {doc.get('title') or 'Unknown'}{year}: {reason}"
+    if file_name:
+        line += f"\\n  File name: {file_name}"
+    _pending.append(line)
     if _notify_task is None or _notify_task.done():
         try:
             _notify_task = asyncio.get_running_loop().create_task(_flush_notices())
@@ -142,20 +160,28 @@ async def _flush_notices() -> None:
     _pending.clear()
     if not lines:
         return
-    text = "New titles need a metadata review:\n" + "\n".join(lines)
+    text = "⚠️ New titles need additional metadata review:\\n" + "\\n".join(lines)
     if more:
-        text += f"\n...and {more} more"
-    text += "\nOpen Media > Needs review in the admin panel."
+        text += f"\\n...and {more} more"
     try:
-        from pyrogram.enums.parse_mode import ParseMode
+        from pyrogram.enums import ParseMode
+        from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
         import Backend.pyrofork.bot as botmod
         from Backend.config import Telegram
+        from Backend.helper.settings_manager import SettingsManager
 
         bot = getattr(botmod, "StreamBot", None)
         if bot is None or not Telegram.OWNER_ID:
             return
-        await bot.send_message(int(Telegram.OWNER_ID), text, parse_mode=ParseMode.DISABLED, disable_web_page_preview=True)
+        base_url = str(getattr(Telegram, "BASE_URL", "") or SettingsManager.current().base_url or "").rstrip("/")
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("Open Media Dashboard", url=f"{base_url}/media/manage?review=1")
+        ]]) if base_url else None
+        await bot.send_message(
+            int(Telegram.OWNER_ID), text, parse_mode=ParseMode.DISABLED,
+            reply_markup=keyboard, disable_web_page_preview=True,
+        )
     except Exception as e:
         LOGGER.warning(f"[REVIEW] could not notify the owner: {e}")
 
