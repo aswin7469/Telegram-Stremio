@@ -18,6 +18,7 @@ from Backend.helper.bounded import BoundedDict
 from Backend.helper.encrypt import decode_string, encode_string
 from Backend.helper.low_quality import detect_low_quality
 from Backend.helper.modal import Episode, MovieSchema, QualityDetail, QualityPart, Season, TVShowSchema
+from Backend.helper.file_variants import is_redundant, signature
 from Backend.helper.settings_manager import SettingsManager
 from Backend.helper.task_manager import delete_message
 from Backend.logger import LOGGER
@@ -1666,11 +1667,19 @@ class Database:
         existing_qualities = [q for q in existing_qualities if q.get("id") != quality_to_update.get("id")]
         if replace_mode:
             stale = [q for q in existing_qualities if q.get("quality") == target_quality]
+            if SettingsManager.current().advanced_file_filtering and not is_personal:
+                new_sig = signature(quality_to_update.get("name") or "")
+                old = [(q, signature(q.get("name") or "")) for q in stale]
+                #----- The incoming file adds nothing over a richer stored one: keep the stored one
+                if any(not q.get("group_key") and sig != new_sig and is_redundant(new_sig, sig) for q, sig in old):
+                    if status is not None:
+                        status["duplicate_skipped"] = True
+                    return existing_qualities
+                #----- Replace only the copies the new file fully covers
+                stale = [q for q, sig in old if is_redundant(sig, new_sig)]
             for q in stale:
                 await self._queue_quality_deletion(q)
-            existing_qualities = [
-                q for q in existing_qualities if q.get("quality") != target_quality
-            ]
+            existing_qualities = [q for q in existing_qualities if q not in stale]
             existing_qualities.append(quality_to_update)
             return existing_qualities
 
