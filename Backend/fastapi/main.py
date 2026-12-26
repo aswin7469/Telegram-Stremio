@@ -53,6 +53,11 @@ from Backend.fastapi.routes.api_routes import (
     export_media_start_api,
     export_media_status_api,
     export_media_pause_api,
+    get_media_import_config_api,
+    media_import_start_api,
+    media_import_status_api,
+    media_import_control_api,
+    media_import_add_bots_api,
     import_config_api,
     delete_tv_episode_api,
     delete_tv_quality_api,
@@ -921,6 +926,33 @@ async def tools_export_control(action: str, _: bool = Depends(require_auth)):
     if action not in {"pause", "resume", "cancel"}:
         raise HTTPException(status_code=404, detail="Unknown export control action.")
     return await export_media_pause_api(action)
+
+@app.get("/api/admin/tools/media-import/config")
+async def tools_media_import_config(_: bool = Depends(require_auth)):
+    return await get_media_import_config_api()
+
+
+@app.post("/api/admin/tools/media-import/start")
+async def tools_media_import_start(payload: dict, _: bool = Depends(require_auth)):
+    return await media_import_start_api(payload)
+
+
+@app.get("/api/admin/tools/media-import/status")
+async def tools_media_import_status(_: bool = Depends(require_auth)):
+    return await media_import_status_api()
+
+
+@app.post("/api/admin/tools/media-import/add-bots")
+async def tools_media_import_add_bots(payload: dict, _: bool = Depends(require_auth)):
+    return await media_import_add_bots_api(payload)
+
+
+@app.post("/api/admin/tools/media-import/{action}")
+async def tools_media_import_control(action: str, _: bool = Depends(require_auth)):
+    if action not in {"pause", "resume", "cancel"}:
+        raise HTTPException(status_code=404, detail="Unknown media import control action.")
+    return await media_import_control_api(action)
+
 
 @app.get("/api/admin/tools/bot-admin/scan")
 async def tools_bot_admin_scan(_: bool = Depends(require_auth)):

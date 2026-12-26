@@ -2860,6 +2860,7 @@ async def restart_app_api() -> dict:
 
 #----- Export indexed media to a destination channel using the connected bot pool.
 async def export_media_add_bots_api(payload: dict | None = None) -> dict:
+    """Use the shared Bot Admin Manager task for channel bot promotion."""
     from Backend.helper.task_manager import _ensure_userbot_ready
     if not await _ensure_userbot_ready():
         raise HTTPException(status_code=503, detail="Connect your Telegram user session in Settings first.")
@@ -2867,52 +2868,7 @@ async def export_media_add_bots_api(payload: dict | None = None) -> dict:
     channel_id = _norm_chat_id(payload.get("channel_id"))
     if channel_id is None:
         raise HTTPException(status_code=400, detail="Enter a valid destination channel ID.")
-    bots = await _managed_bots()
-    if not bots:
-        raise HTTPException(status_code=400, detail="No connected bot accounts are available.")
-    try:
-        chat = await botmod.Userbot.get_chat(channel_id)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"The user session cannot access that channel: {exc}")
-    rights = await _session_rights(channel_id)
-    if not rights.get("manageable"):
-        raise HTTPException(status_code=403, detail=rights.get("reason") or "The user session needs permission to add channel admins.")
-    privileges = ChatPrivileges(
-        can_manage_chat=False, can_post_messages=True, can_edit_messages=False,
-        can_delete_messages=False, can_invite_users=False, can_pin_messages=False,
-        can_promote_members=False, can_change_info=False, can_restrict_members=False,
-        can_manage_video_chats=False, is_anonymous=False,
-    )
-    results = []
-    for bot in bots:
-        label = bot.get("name") or (f"@{bot['username']}" if bot.get("username") else str(bot["user_id"]))
-        try:
-            member = await botmod.Userbot.get_chat_member(channel_id, bot["user_id"])
-            if member.status in (ChatMemberStatus.OWNER, ChatMemberStatus.ADMINISTRATOR) and bool(
-                getattr(getattr(member, "privileges", None), "can_post_messages", False)
-            ):
-                results.append({"bot": label, "user_id": bot["user_id"], "status": "already", "message": "Already has posting permission."})
-                await asyncio.sleep(0.25)
-                continue
-        except Exception:
-            pass
-        try:
-            await botmod.Userbot.promote_chat_member(channel_id, bot["user_id"], privileges=privileges)
-            results.append({"bot": label, "user_id": bot["user_id"], "status": "added", "message": "Added/promoted with posting permission."})
-        except Exception as exc:
-            up = str(exc).upper()
-            if "PARTICIPANT" in up or "USER_NOT_MUTUAL_CONTACT" in up:
-                try:
-                    await botmod.Userbot.add_chat_members(channel_id, bot["user_id"])
-                    await asyncio.sleep(0.5)
-                    await botmod.Userbot.promote_chat_member(channel_id, bot["user_id"], privileges=privileges)
-                    results.append({"bot": label, "user_id": bot["user_id"], "status": "added", "message": "Added and granted posting permission."})
-                except Exception as add_exc:
-                    results.append({"bot": label, "user_id": bot["user_id"], "status": "error", "message": _friendly_promote_error(add_exc)})
-            else:
-                results.append({"bot": label, "user_id": bot["user_id"], "status": "error", "message": _friendly_promote_error(exc)})
-        await asyncio.sleep(0.35)
-    return {"status": "success", "channel": getattr(chat, "title", None) or str(channel_id), "results": results}
+    return await bot_admin_apply_api({"channel_ids": [str(channel_id)]})
 
 
 async def export_media_channels_get_api() -> dict:
@@ -2967,6 +2923,73 @@ async def export_media_pause_api(action: str) -> dict:
 async def export_media_status_api() -> dict:
     return {"status": "success", "data": media_export.status()}
 
+
+
+async def get_media_import_config_api() -> dict:
+    from Backend.helper.session_auth import get_active_session_string
+    try:
+        session_saved = bool(await get_active_session_string())
+    except Exception:
+        session_saved = False
+    return {
+        "status": "success",
+        "manual_channels": list(SettingsManager.current().manual_channels),
+        "session_saved": session_saved,
+    }
+
+
+async def media_import_start_api(payload: dict | None = None) -> dict:
+    from Backend.helper.media_import import media_import_manager
+    from Backend.helper.task_manager import _ensure_userbot_ready
+    if not await _ensure_userbot_ready():
+        raise HTTPException(status_code=503, detail="Connect your Telegram user session in Settings before importing.")
+    payload = payload or {}
+    source = _norm_chat_id(payload.get("source_channel"))
+    destination = _norm_chat_id(payload.get("destination_channel"))
+    if source is None or destination is None:
+        raise HTTPException(status_code=400, detail="Enter a valid source and manual-add destination channel ID.")
+
+    def optional_id(value):
+        if value in (None, ""):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Message IDs must be whole numbers.")
+
+    start_id = optional_id(payload.get("start_id"))
+    end_id = optional_id(payload.get("end_id"))
+    try:
+        return await media_import_manager.start(source, destination, start_id, end_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+async def media_import_status_api() -> dict:
+    from Backend.helper.media_import import media_import_manager
+    return {"status": "success", "data": media_import_manager.get_status()}
+
+
+async def media_import_control_api(action: str) -> dict:
+    from Backend.helper.media_import import media_import_manager
+    manager = media_import_manager
+    if action == "pause":
+        result = await manager.pause()
+    elif action == "resume":
+        result = await manager.resume()
+    elif action == "cancel":
+        result = await manager.cancel()
+    else:
+        raise HTTPException(status_code=400, detail="Action must be pause, resume, or cancel.")
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=result.get("message") or "Media import action failed.")
+    return {"status": "success", **result}
+
+
+async def media_import_add_bots_api(payload: dict | None = None) -> dict:
+    return await export_media_add_bots_api(payload)
 
 
 _bot_admin_apply_state: dict = {

@@ -356,6 +356,37 @@
         <p class="hint mt-3" id="scan-error" style="color:var(--danger);display:none"></p>
     </div>
 
+    <!-- ══ Import Media from a Channel ═══════════════════════════════════ -->
+    <div class="tool-card" id="media-import-card">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+            <h2 style="margin-bottom:0"><i class="fa-solid fa-file-import"></i> Import Media from Channel</h2>
+            <span id="im-status-pill" class="status-pill status-idle">Idle</span>
+        </div>
+        <p class="hint mt-3 mb-4">Forward video and document posts from a source channel into one of your configured manual-add channels, then index them from the forwarded channel link. You can import the whole channel history or a message-ID range. Source messages are never deleted, and this import does not create skipped-file or skip-channel entries.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label class="s-label" for="im-source-channel">Source channel ID</label><input id="im-source-channel" class="s-input" placeholder="-1001234567890"></div>
+            <div><label class="s-label" for="im-destination">Manual-add destination channel</label><select id="im-destination" class="s-input"><option value="">Loading manual-add channels…</option></select></div>
+            <div><label class="s-label" for="im-start-id">Start message ID (optional)</label><input id="im-start-id" type="number" min="1" class="s-input" placeholder="First message ID"></div>
+            <div><label class="s-label" for="im-end-id">End message ID (optional)</label><input id="im-end-id" type="number" min="1" class="s-input" placeholder="Last message ID"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 mt-4">
+            <button class="btn btn-ghost" id="im-add-bots" onclick="mediaImportAddBots()" hidden><i class="fa-solid fa-user-plus"></i> Add Bots</button>
+            <button class="btn btn-primary" id="im-start" onclick="startMediaImport()"><i class="fa-solid fa-play"></i> Start Import</button>
+            <button class="btn btn-ghost" id="im-pause" onclick="controlMediaImport('pause')" disabled><i class="fa-solid fa-pause"></i> Pause</button>
+            <button class="btn btn-primary" id="im-resume" onclick="controlMediaImport('resume')" disabled><i class="fa-solid fa-play"></i> Resume</button>
+            <button class="btn btn-danger" id="im-cancel" onclick="controlMediaImport('cancel')" disabled><i class="fa-solid fa-stop"></i> Cancel</button>
+        </div>
+        <p id="im-message" class="hint mt-2"></p>
+        <div class="progress-track mt-3 mb-3"><div class="progress-fill" id="im-bar"></div></div>
+        <div class="stat-grid mb-3">
+            <div class="stat-box"><div class="v" id="im-scanned">0</div><div class="l">Media found</div></div>
+            <div class="stat-box"><div class="v" id="im-forwarded">0</div><div class="l">Forwarded</div></div>
+            <div class="stat-box"><div class="v" id="im-indexed">0</div><div class="l">Indexed</div></div>
+            <div class="stat-box"><div class="v" style="color:var(--danger)" id="im-failed">0</div><div class="l">Failed</div></div>
+        </div>
+        <div id="im-errors" class="dead-list"></div>
+    </div>
+
     <!-- ══ Export Media to Channels ══════════════════════════════════════ -->
     <div class="tool-card">
         <div class="flex items-center justify-between flex-wrap gap-2">
@@ -2052,6 +2083,121 @@ async function exRemoveChannel(id) {
     renderExportChannels();
     await saveExportChannels();
 }
+let mediaImportTimer = null;
+async function loadMediaImportConfig() {
+    const select = document.getElementById('im-destination');
+    const addBots = document.getElementById('im-add-bots');
+    try {
+        const res = await fetch('/api/admin/tools/media-import/config', { cache: 'no-store' });
+        const data = await res.json();
+        const channels = data.manual_channels || [];
+        select.innerHTML = channels.length
+            ? channels.map(id => `<option value="${String(id).replace(/[^0-9-]/g, '')}">${String(id)}</option>`).join('')
+            : '<option value="">No manual-add channels configured</option>';
+        addBots.hidden = !data.session_saved || !channels.length;
+    } catch (e) {
+        select.innerHTML = '<option value="">Could not load manual-add channels</option>';
+        addBots.hidden = true;
+    }
+}
+function renderMediaImport(data) {
+    const state = data || {};
+    const running = ['running', 'paused'].includes(state.status);
+    const pill = document.getElementById('im-status-pill');
+    pill.textContent = state.status || 'Idle';
+    pill.className = 'status-pill ' + (state.status === 'completed' ? 'status-completed' : state.status === 'error' ? 'status-error' : running ? 'status-running' : 'status-idle');
+    for (const [id, key] of [['im-scanned','scanned'],['im-forwarded','forwarded'],['im-indexed','indexed'],['im-failed','failed']]) {
+        document.getElementById(id).textContent = Number(state[key] || 0).toLocaleString();
+    }
+    const total = state.start_id && state.end_id ? Math.max(1, Number(state.end_id) - Number(state.start_id) + 1) : 0;
+    const pct = total ? Math.min(100, Number(state.scanned || 0) / total * 100) : (state.status === 'completed' ? 100 : 0);
+    document.getElementById('im-bar').style.width = pct.toFixed(1) + '%';
+    document.getElementById('im-message').textContent = state.current
+        ? `${state.status}: ${state.current}`
+        : `${state.status || 'idle'} · ${state.forwarded || 0} forwarded · ${state.indexed || 0} indexed`;
+    document.getElementById('im-start').disabled = running;
+    document.getElementById('im-pause').disabled = state.status !== 'running';
+    document.getElementById('im-resume').disabled = state.status !== 'paused';
+    document.getElementById('im-cancel').disabled = !running;
+    const errors = (state.errors || []).slice(-5);
+    document.getElementById('im-errors').innerHTML = errors.map(e =>
+        `<div class="dead-row"><span class="text-xs">${escapeHtml(String(e.name || e.message_id || 'Import error'))}: ${escapeHtml(String(e.error || 'Failed'))}</span></div>`
+    ).join('');
+}
+async function pollMediaImport() {
+    try {
+        const res = await fetch('/api/admin/tools/media-import/status', { cache: 'no-store' });
+        const data = await res.json();
+        renderMediaImport(data.data || {});
+        if (['running','paused'].includes((data.data || {}).status)) {
+            if (!mediaImportTimer) mediaImportTimer = setInterval(pollMediaImport, 1200);
+        } else if (mediaImportTimer) {
+            clearInterval(mediaImportTimer); mediaImportTimer = null;
+        }
+    } catch (e) {}
+}
+async function startMediaImport() {
+    const source = document.getElementById('im-source-channel').value.trim();
+    const destination = document.getElementById('im-destination').value;
+    const startId = document.getElementById('im-start-id').value.trim();
+    const endId = document.getElementById('im-end-id').value.trim();
+    if (!source || !destination) { showToast('Enter a source channel and choose a manual-add destination.', 'error', 'Media Import'); return; }
+    if (!!startId !== !!endId) { showToast('Enter both message IDs for a range, or leave both blank.', 'error', 'Media Import'); return; }
+    const payload = { source_channel: source, destination_channel: destination, start_id: startId || null, end_id: endId || null };
+    try {
+        const res = await fetch('/api/admin/tools/media-import/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not start media import.');
+        showToast('Media import started.', 'success', 'Media Import');
+        await pollMediaImport();
+    } catch (e) { showToast(e.message, 'error', 'Media Import'); }
+}
+async function controlMediaImport(action) {
+    try {
+        const res = await fetch(`/api/admin/tools/media-import/${action}`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Media import control failed.');
+        await pollMediaImport();
+    } catch (e) { showToast(e.message, 'error', 'Media Import'); }
+}
+async function mediaImportAddBots() {
+    const channelId = document.getElementById('im-destination').value;
+    const button = document.getElementById('im-add-bots');
+    if (!channelId) return;
+    button.disabled = true;
+    try {
+        const result = await runBotAdminForChannel(channelId, '/api/admin/tools/media-import/add-bots');
+        document.getElementById('im-message').textContent = result;
+        showToast('Bot Admin Manager finished for the manual-add channel.', 'success', 'Media Import');
+    } catch (e) { showToast(e.message, 'error', 'Media Import'); }
+    finally { button.disabled = false; }
+}
+
+async function pollBotAdminTask() {
+    for (let i = 0; i < 600; i++) {
+        const res = await fetch('/api/admin/tools/bot-admin/apply/status', { cache: 'no-store' });
+        const data = await res.json();
+        const state = data.data || {};
+        if (!state.running) return state;
+        await new Promise(resolve => setTimeout(resolve, 700));
+    }
+    throw new Error('Bot Admin Manager is still running; check its status in the tools page.');
+}
+async function runBotAdminForChannel(channelId, endpoint = '/api/admin/tools/export/add-bots') {
+    const res = await fetch(endpoint, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({channel_id: channelId})
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Could not start Bot Admin Manager.');
+    const state = await pollBotAdminTask();
+    if (state.state === 'error') throw new Error(state.error || 'Bot Admin Manager failed.');
+    const channel = (state.results || []).find(x => String(x.id) === String(channelId)) || (state.results || [])[0];
+    const rows = channel?.items || [];
+    const ready = rows.filter(x => ['added','already'].includes(x.status)).length;
+    const failed = rows.filter(x => x.status === 'error' || x.status === 'skipped').map(x => `${x.bot}: ${x.message}`);
+    return `${channel?.name || channelId}: ${ready}/${rows.length} bots ready${failed.length ? ' (' + failed.join('; ') + ')' : ''}`;
+}
 async function exportAddBots(onlyId) {
     const ids = onlyId ? [onlyId] : exChannels.map(c => c.id);
     if (!ids.length) { showToast('Add a destination channel first.', 'error', 'Export'); return; }
@@ -2061,16 +2207,9 @@ async function exportAddBots(onlyId) {
     const lines = [];
     try {
         for (const channel_id of ids) {
-            msg.textContent = `Adding available bots to ${channel_id} with the connected user session…`;
-            try {
-                const res = await fetch('/api/admin/tools/export/add-bots', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({channel_id}) });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.detail || 'Could not add bots.');
-                const rows = data.results || [];
-                const ok = rows.filter(x => ['added','already'].includes(x.status)).length;
-                const bad = rows.filter(x => x.status === 'error').map(x => `${x.bot}: ${x.message}`);
-                lines.push(`${data.channel || channel_id}: ${ok}/${rows.length} bots ready${bad.length ? ' (' + bad.join('; ') + ')' : ''}`);
-            } catch (e) { lines.push(`${channel_id}: ${e.message}`); }
+            msg.textContent = `Running Bot Admin Manager for ${channel_id}…`;
+            try { lines.push(await runBotAdminForChannel(channel_id)); }
+            catch (e) { lines.push(`${channel_id}: ${e.message}`); }
         }
         msg.textContent = lines.join(' · ');
         showToast('Finished adding bots.', 'success', 'Export');
@@ -2136,6 +2275,8 @@ async function pollMediaExport() {
 
 
 loadExportChannels();
+loadMediaImportConfig();
+pollMediaImport();
 pollMediaExport().then(() => { if (exRunning && !exportTimer) exportTimer = setInterval(pollMediaExport, 1500); });
 </script>
 
