@@ -7,8 +7,11 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 from Backend import db
 from Backend.config import Telegram
 from Backend.helper.settings_manager import SettingsManager
-from Backend.helper.utils import addon_links_text
 from Backend.logger import LOGGER
+from Backend.helper.subscriber_tools import (
+    subscriber_action_keyboard, addons_keyboard, collections_keyboard,
+    subscriber_overview_text, subscriber_help_text,
+)
 
 def _currency_symbol(code):
     return {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "AUD": "A$", "CAD": "C$", "SGD": "S$", "AED": "د.إ", "BRL": "R$"}.get((code or "INR").upper(), f"{(code or 'INR')} ")
@@ -17,115 +20,113 @@ def _currency_symbol(code):
 
 
 
-def _subscriber_home_text() -> str:
-    return (
-        "<b>👋 Welcome to CaitlinStream</b>\\n\\n"
-        "Your home for movies and series.\\n\\n"
-        "<b>GET STARTED</b>\\n"
-        "1. Install your Telegram addon in your Stremio-compatible app.\\n"
-        "2. Add collections in Nuvio if you use them.\\n"
-        "3. Open your app and start watching.\\n\\n"
-        "Tap Help for setup instructions, title requests, media uploads and support."
-    )
-
-
-def _subscriber_home_keyboard(base_url: str, token: str | None = None):
-    base = (base_url or "").rstrip("/")
-    manifest = f"{base}/stremio/{token}/manifest.json" if token else f"{base}/stremio/manifest.json"
-    configure = f"{base}/stremio/{token}/configure" if token else f"{base}/stremio/configure"
-    rows = [[InlineKeyboardButton("📲 Install Telegram Addon", url=manifest)]]
-    if base:
-        rows.append([InlineKeyboardButton("⚙️ Configure Addon", url=configure)])
-        rows.append([InlineKeyboardButton("📚 Open Library", url=f"{base}/library")])
-    rows.append([InlineKeyboardButton("❔ Help & Setup Guide", callback_data="caitlin:help")])
-    return InlineKeyboardMarkup(rows)
-
-
-def _subscriber_help_text(registered: bool = False) -> str:
-    lines = [
-        "🧭 <b>CAITLINSTREAM HELP</b>",
-        "",
-        "🚀 <b>GETTING STARTED</b>",
-        "• <code>/start</code> — Open your account and setup menu",
-        "• <code>/help</code> — Show this guide",
-        "",
-        "📱 <b>INSTALL ADDONS</b>",
-        "1. Open Install Telegram Addon from the /start menu.",
-        "2. In your app, open Addons → Add addon by URL.",
-        "3. Paste the manifest URL and install the addon.",
-        "4. Use Configure Addon to customize the Telegram addon.",
-        "",
-        "🗂 <b>NUVIO COLLECTIONS</b>",
-        "1. Install your Telegram addon first.",
-        "2. Open the Collections page from your server's web dashboard.",
-        "3. Select the groups you want and generate the collection configuration.",
-        "4. Copy the JSON and paste it in Nuvio → Settings → Layout → Collections.",
-        "",
-        "🎬 <b>REQUEST A MISSING TITLE</b>",
-        "Use the Request action on an empty stream listing. You will be notified when the title is added.",
-        "",
-        "📤 <b>ADD MEDIA</b>",
-        "Forward a video or document to this chat. Use a clear filename; an IMDb link in the caption helps identify the title.",
-        "",
-        "🧲 <b>TORRENT CHECK</b>",
-        "Send a .torrent file or magnet link. Use /cancel to stop your latest active check.",
-        "",
-        "📡 <b>OTT RADAR & NOTIFICATIONS</b>",
-        "Use /ott to browse OTT releases. Use /notify title name to follow a movie or series; use /notify or /watchlist to manage your list.",
-        "",
-        "🎞 <b>FIX A TITLE MATCH</b>",
-        "Reply to the uploaded media or indexing confirmation with /imdb https://www.imdb.com/title/tt1234567/.",
-        "",
-        "💬 <b>CONTACT THE TEAM</b>",
-        "Send your message here and an admin will get back to you.",
-        "",
-        "📖 <b>MORE HELP</b>",
-        "Check the pinned guide in the announcement channel or contact an admin.",
-    ]
-    if registered:
-        lines.extend(["", "<b>ACCOUNT COMMANDS</b>", "/status — Check subscription status and expiry", "/history — View recent playback activity", "/stats — View server and library statistics"])
-    return "\\n".join(lines)
-
-
 @Client.on_message(filters.command("help") & filters.private, group=10)
 async def subscriber_help_command(client: Client, message: Message):
-    user_id = message.from_user.id if message.from_user else 0
-    try:
-        registered = bool(await db.has_registered_token(user_id))
-    except Exception:
-        registered = False
+    if not message.from_user:
+        return
     await message.reply_text(
-        _subscriber_help_text(registered),
+        await subscriber_help_text(message.from_user.id),
         quote=True,
         parse_mode=enums.ParseMode.HTML,
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back to Start", callback_data="caitlin:home")]]),
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="subscriber:home")]]),
     )
 
 
-@Client.on_callback_query(filters.regex(r"^caitlin:(help|home)$"))
-async def subscriber_start_navigation(client: Client, query):
+@Client.on_callback_query(filters.regex(r"^subscriber:help$"))
+async def subscriber_help_callback(client: Client, query):
+    if not query.from_user or not query.message or query.message.chat.id != query.from_user.id:
+        return await query.answer("Open this help from your private bot chat.", show_alert=True)
+    await query.message.edit_text(
+        text=await subscriber_help_text(query.from_user.id),
+        parse_mode=enums.ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="subscriber:home")]]),
+    )
+    await query.answer()
+
+
+async def _edit_subscriber_screen(query, text, keyboard):
+    await query.message.edit_text(text, parse_mode=enums.ParseMode.HTML, reply_markup=keyboard)
+
+
+@Client.on_callback_query(filters.regex(r"^subscriber:(addons|telegram|collections|home)$"))
+async def subscriber_navigation(client: Client, query):
     if not query.from_user or not query.message or query.message.chat.id != query.from_user.id:
         return await query.answer("Open this menu in your private bot chat.", show_alert=True)
     action = query.matches[0].group(1)
-    if action == "help":
-        try:
-            registered = bool(await db.has_registered_token(query.from_user.id))
-        except Exception:
-            registered = False
-        await query.message.edit_text(
-            _subscriber_help_text(registered),
-            parse_mode=enums.ParseMode.HTML,
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back to Start", callback_data="caitlin:home")]]),
+    token_doc = await db.get_api_token_by_user(query.from_user.id)
+    token = token_doc.get("token") if token_doc else None
+    if action in {"addons", "telegram"}:
+        text = (
+            "📲 <b>Addons</b>\n\n"
+            "Install your Telegram addon to enable the CaitlinStream experience.\n\n"
+            "1️⃣ Copy the Telegram addon and install it in your app.\n"
+            "2️⃣ Open your app → Addons → Add addon by URL and paste the manifest.\n\n"
+            "Use Configure to customize the Telegram addon before installing."
         )
+        await _edit_subscriber_screen(query, text, addons_keyboard(token))
+    elif action == "collections":
+        text = (
+            "🗂 <b>Collections</b>\n\n"
+            "Choose the collection groups you want to add. You can select multiple groups or choose All.\n"
+            "1. Make sure you have installed your Telegram addon.\n"
+            "2. Select one or more categories, or tap All.\n"
+            "3. Tap Generate, then tap the single <b>Open link</b> button.\n"
+            "4. On the page that opens, tap <b>Copy JSON</b> to copy all selected collections together.\n"
+            "5. In Nuvio, open Settings → Layout → Collections → tap the clipboard icon and paste the contents."
+        )
+        await _edit_subscriber_screen(query, text, collections_keyboard())
     else:
-        token_doc = await db.get_api_token_by_user(query.from_user.id)
-        token = token_doc.get("token") if token_doc else None
-        await query.message.edit_text(
-            _subscriber_home_text(),
-            parse_mode=enums.ParseMode.HTML,
-            reply_markup=_subscriber_home_keyboard(SettingsManager.current().base_url, token),
+        await _edit_subscriber_screen(
+            query,
+            subscriber_overview_text(token),
+            subscriber_action_keyboard(token),
         )
     await query.answer()
+
+
+@Client.on_callback_query(filters.regex(r"^collections:(toggle|all|generate):"))
+async def collection_selection(client: Client, query):
+    if not query.from_user or not query.message or query.message.chat.id != query.from_user.id:
+        return await query.answer("Open Collections in your private bot chat.", show_alert=True)
+    parts = query.data.split(":")
+    action = parts[1]
+    if action == "toggle":
+        key, mask = parts[2], parts[3]
+        index = {"streaming": 0, "genres": 1, "regional": 2, "franchise": 3}.get(key)
+        mask = (mask + "0000")[:4]
+        if index is None or len(mask) != 4:
+            return await query.answer("Invalid selection.", show_alert=True)
+        bits = list(mask)
+        bits[index] = "0" if bits[index] == "1" else "1"
+        await query.message.edit_reply_markup(reply_markup=collections_keyboard("".join(bits)))
+        await query.answer()
+        return
+    mask = (parts[2] + "0000")[:4]
+    if action == "all":
+        await query.message.edit_reply_markup(reply_markup=collections_keyboard(mask))
+        return await query.answer("All collections selected." if mask == "1111" else "Selection cleared.")
+    if not any(bit == "1" for bit in mask):
+        return await query.answer("Select at least one collection.", show_alert=True)
+    token_doc = await db.get_api_token_by_user(query.from_user.id)
+    token = token_doc.get("token") if token_doc else ""
+    if not token:
+        return await query.answer("Your addon token is not ready. Send /start again or contact the administrator.", show_alert=True)
+    base = SettingsManager.current().base_url.rstrip("/")
+    if not base:
+        return await query.answer("The server base URL is not configured.", show_alert=True)
+    copy_url = f"{base}/stremio/{token}/collections-copy/{mask}"
+    await query.message.edit_text(
+        "✅ <b>Collections generated!</b>\n\n"
+        "Your selected groups are combined into one JSON configuration. "
+        "Open the link, then tap <b>Copy JSON</b> to copy all selected collections together. Paste the contents in Nuvio → Settings → Layout → Collections.",
+        parse_mode=enums.ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔗 Open link", url=copy_url)],
+            [InlineKeyboardButton("⬅️ Back to collections", callback_data="subscriber:collections")],
+        ]),
+    )
+    await query.answer("Collections generated.")
+
 
 #----- Request deep link from the website: only users with access can trigger a request
 async def _handle_web_request(message: Message, payload: str) -> bool:
@@ -197,51 +198,54 @@ async def _handle_web_request(message: Message, payload: str) -> bool:
     return True
 
 
-#----- /start: hand out the Stremio addon link, gated by subscription state
-@Client.on_message(filters.command('start') & filters.private, group=10)
+#----- /start: hand out the subscriber onboarding menu, gated by subscription state
+@Client.on_message(filters.command("start") & filters.private, group=10)
 async def send_start_message(client: Client, message: Message):
     try:
         user_id = (message.from_user.id if message.from_user else None) or (message.sender_chat.id if message.sender_chat else None) or message.chat.id
         payload = message.command[1] if len(message.command or []) > 1 else ""
         if payload.startswith("req-") and await _handle_web_request(message, payload):
             return
-        base_url = SettingsManager.current().base_url
+        base_url = SettingsManager.current().base_url.rstrip("/")
         addon_url = f"{base_url}/stremio/manifest.json"
 
-        #----- No subscription mode: owner-only, single personal token
+        #----- No subscription mode: owner-only, single personal token.
         if not SettingsManager.current().subscription:
             if user_id != Telegram.OWNER_ID:
                 return
-            user_name = (message.from_user.first_name or message.from_user.username or f"User {user_id}") if message.from_user else f"Chat {user_id}"
+            user_name = (
+                (message.from_user.first_name or message.from_user.username or f"User {user_id}")
+                if message.from_user else f"Chat {user_id}"
+            )
             try:
-                token_doc = await db.add_api_token(name=user_name, user_id=user_id)
-                links = addon_links_text(token_doc["token"])
-            except Exception as e:
-                LOGGER.error(f"Error ensuring token for free user: {e}")
-                links = f"🧩 <b>Addon Manifest URL:</b>\n<code>{addon_url}</code>"
-
-            token = token_doc.get("token") if "token_doc" in locals() and token_doc else None
-            await message.reply_text(
-                _subscriber_home_text() + "\n\n" + links,
-                quote=True,
+                token_doc = await db.ensure_api_token_for_user(user_id, user_name)
+            except Exception as exc:
+                LOGGER.error("Error ensuring token for free user: %s", exc)
+                token_doc = None
+            token = token_doc.get("token") if token_doc else None
+            await client.send_message(
+                chat_id=message.chat.id,
+                text=subscriber_overview_text(token),
                 parse_mode=enums.ParseMode.HTML,
-                reply_markup=_subscriber_home_keyboard(base_url, token),
+                reply_markup=subscriber_action_keyboard(token, addon_url=addon_url if not token else None),
+                reply_to_message_id=message.id,
             )
             return
 
-        #----- Subscription mode: verify active subscription, else offer plans
+        #----- Subscription mode: verify active subscription, else offer plans.
         user = await db.get_user(user_id)
         now = datetime.utcnow()
-
         is_active = db.is_subscription_active(user, now)
         if not is_active and user and user.get("subscription_status") == "active":
             await db.mark_user_expired(user_id)
 
-        #----- Honour a manual token grant (never-expires or a future token expiry)
+        #----- Honour a manual token grant (never-expires or a future token expiry).
         if not is_active:
             token_doc = await db.get_api_token_by_user(user_id)
-            if token_doc and (token_doc.get("subscription_exempt")
-                              or (token_doc.get("expires_at") and token_doc["expires_at"] > now)):
+            if token_doc and (
+                token_doc.get("subscription_exempt")
+                or (token_doc.get("expires_at") and token_doc["expires_at"] > now)
+            ):
                 is_active = True
 
         if not is_active:
@@ -249,42 +253,48 @@ async def send_start_message(client: Client, message: Message):
             allow_free = SettingsManager.current().free_access_requests
             if not plans and not allow_free:
                 return await message.reply_text(
-                    '<b>Welcome to CaitlinStream!</b>\n\n'
-                    'No subscription plans are currently available. Please contact the administrator or open Help for setup guidance.',
+                    "<b>Welcome to Caitlin Stream</b>\n\n"
+                    "Your place for movies and series. Subscription access is not configured yet. Please contact an administrator for assistance.",
                     quote=True,
                     parse_mode=enums.ParseMode.HTML,
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("❔ Help & Setup Guide", callback_data="caitlin:help")]])
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("❔ Help", callback_data="subscriber:help")]
+                    ]),
                 )
 
-            keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton(f"{plan['days']} Days - {_currency_symbol(plan.get('currency'))}{plan['price']}", callback_data=f"plan_{plan['_id']}")]
+            buttons = [
+                [InlineKeyboardButton(
+                    f"📅 {plan['days']} days · {_currency_symbol(plan.get('currency'))}{plan['price']}",
+                    callback_data=f"plan_{plan['_id']}",
+                )]
                 for plan in plans
-            ] + ([[InlineKeyboardButton("🎁 Request Free Access", callback_data="request_free_access")]] if allow_free else [])
-              + [[InlineKeyboardButton("❔ Help & Setup Guide", callback_data="caitlin:help")]])
+            ]
+            if allow_free:
+                buttons.append([InlineKeyboardButton("🎁 Request Free Access", callback_data="request_free_access")])
+            buttons.append([InlineKeyboardButton("❔ Help", callback_data="subscriber:help")])
             return await message.reply_text(
-                '<b>Welcome to CaitlinStream!</b>\n\n'
-                'Access to this bot and the Telegram addon requires an active subscription.\n'
-                'Please select a plan below to continue, or open Help for setup guidance:',
-                reply_markup=keyboard,
+                "<b>Welcome to Caitlin Stream</b>\n\n"
+                "Discover movies and series with Caitlin Stream. An active subscription unlocks your personal addons and collections. Choose a plan below, or request complimentary access if available:",
+                reply_markup=InlineKeyboardMarkup(buttons),
                 quote=True,
-                parse_mode=enums.ParseMode.HTML
+                parse_mode=enums.ParseMode.HTML,
             )
 
-        #----- Active subscriber: return their token link, creating one if missing
+        #----- Active subscriber: create/retrieve their personal token and show the exact setup menu.
         user_name = (user.get("first_name") or user.get("username")) if user else None
         token_doc = await db.ensure_api_token_for_user(user_id, user_name)
-        if token_doc and token_doc.get("token"):
-            links = addon_links_text(token_doc["token"])
-        else:
-            links = f"🧩 <b>Addon Manifest URL:</b>\n<code>{addon_url}</code>"
-
-        await message.reply_text(
-            _subscriber_home_text() + "\n\n" + links,
-            quote=True,
+        token = token_doc.get("token") if token_doc else None
+        await client.send_message(
+            chat_id=message.chat.id,
+            text=subscriber_overview_text(token),
             parse_mode=enums.ParseMode.HTML,
-            reply_markup=_subscriber_home_keyboard(base_url, token_doc.get("token") if token_doc else None),
+            reply_markup=subscriber_action_keyboard(token, addon_url=addon_url if not token else None),
+            reply_to_message_id=message.id,
         )
 
-    except Exception as e:
-        await message.reply_text(f"⚠️ Error: {e}")
-        LOGGER.error(f"Error in /start handler: {e}")
+    except Exception as exc:
+        await message.reply_text(
+            "⚠️ <b>Something went wrong</b>\n\nPlease try again in a moment. If the issue continues, contact the administrator.",
+            parse_mode=enums.ParseMode.HTML,
+        )
+        LOGGER.error("Error in /start handler: %s", exc)

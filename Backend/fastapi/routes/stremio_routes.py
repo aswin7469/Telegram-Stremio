@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -1606,6 +1607,81 @@ async def get_nuvio_franchises_collection(token: str, token_data: dict = Depends
 @router.get("/{token}/nuvio-spotlight-collection.json")
 async def get_nuvio_spotlight_collection(token: str, token_data: dict = Depends(verify_token)):
     return await build_nuvio_collection_data(token, "spotlight", token_data)
+
+
+@router.get("/{token}/collections-copy/{mask}", response_class=HTMLResponse)
+async def copy_selected_nuvio_collections(token: str, mask: str, token_data: dict = Depends(verify_token)):
+    """One-page clipboard helper for the collection groups selected in the /start menu."""
+    if len(mask) != 4 or any(bit not in "01" for bit in mask) or "1" not in mask:
+        raise HTTPException(status_code=400, detail="Invalid collection selection")
+
+    # Map the four onboarding groups to the Nuvio collection builders present in this branch.
+    selected_types = [
+        ("ott", mask[0]),
+        ("discover", mask[1]),
+        ("spotlight", mask[2]),
+        ("franchises", mask[3]),
+    ]
+    collections = []
+    for collection_type, selected in selected_types:
+        if selected == "1":
+            collections.extend(await build_nuvio_collection_data(token, collection_type, token_data))
+
+    payload = json.dumps(collections, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    page = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CaitlinStream · Copy Collections</title>
+<style>
+:root{color-scheme:dark}body{font:16px system-ui;margin:0;background:#111827;color:#f9fafb;display:grid;min-height:100vh;place-items:center}
+main{width:min(92vw,620px);box-sizing:border-box;background:#1f2937;padding:26px;border-radius:18px}
+button{width:100%;border:0;border-radius:12px;padding:15px;background:#e11d48;color:white;font-weight:700;font-size:16px;cursor:pointer}
+textarea{box-sizing:border-box;width:100%;height:min(48vh,420px);margin:10px 0 14px;padding:12px;border:1px solid #475569;border-radius:10px;background:#0b1220;color:#e2e8f0;font:12px ui-monospace,monospace;white-space:pre;overflow:auto}
+p{color:#cbd5e1;line-height:1.5}small{color:#94a3b8}
+</style><main><h2>🗂 CaitlinStream Collections</h2>
+<p>All selected collections are combined into one JSON configuration. Tap <b>Copy JSON</b>, then paste it into Nuvio → Settings → Layout → Collections using the clipboard icon.</p>
+<label for="personal">Personal Collection JSON (optional)</label>
+<textarea id="personal" placeholder='Paste a valid collection JSON array here to append your own collections...'></textarea>
+<button id="regenerate" type="button" style="margin:0 0 12px;background:#334155">↻ Regenerate merged JSON</button>
+<label for="json">Generated Collection JSON</label>
+<textarea id="json" readonly aria-label="Generated collections JSON"></textarea>
+<button id="copy" type="button">📋 Copy JSON</button><p id="status" role="status"></p>
+<small>Personal collections are appended after Caitlin's selected collections. Leave the personal field empty to use Caitlin collections only.</small></main>
+<script>
+const payload = __PAYLOAD__;
+const output = document.getElementById('json');
+const personal = document.getElementById('personal');
+function regenerate() {
+  let combined = payload.slice();
+  const raw = personal.value.trim();
+  if (raw) {
+    try {
+      const extra = JSON.parse(raw);
+      if (!Array.isArray(extra)) throw new Error('Personal JSON must be an array.');
+      combined = combined.concat(extra);
+      document.getElementById('status').textContent = 'Personal collections appended.';
+    } catch (error) {
+      document.getElementById('status').textContent = error.message;
+      return false;
+    }
+  }
+  output.value = JSON.stringify(combined, null, 2);
+  return true;
+}
+regenerate();
+document.getElementById('regenerate').addEventListener('click', regenerate);
+document.getElementById('copy').addEventListener('click', async () => {
+  if (!regenerate()) return;
+  try {
+    await navigator.clipboard.writeText(output.value);
+    document.getElementById('status').textContent = 'Copied. Paste it in Nuvio → Settings → Layout → Collections.';
+  } catch (_) {
+    output.focus(); output.select();
+    document.execCommand('copy');
+    document.getElementById('status').textContent = 'Copied. Paste it in Nuvio → Settings → Layout → Collections.';
+  }
+});
+</script></html>"""
+    return HTMLResponse(page.replace("__PAYLOAD__", payload))
 
 
 #----- Catalog listing (latest/popular/custom, with genre/search/skip)

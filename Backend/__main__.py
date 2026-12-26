@@ -115,9 +115,17 @@ async def stop_services():
             task.cancel()
         await asyncio.gather(*pending_tasks, return_exceptions=True)
 
-        await StreamBot.stop()
-        if botmod.Userbot is not None:
-            await botmod.Userbot.stop()
+        # Startup can fail before a client finishes initialization. Pyrogram's
+        # stop() raises ConnectionError when called on an already terminated client.
+        for client_name, client in (("StreamBot", StreamBot), ("Userbot", botmod.Userbot)):
+            if client is None or not getattr(client, "is_initialized", False):
+                continue
+            try:
+                await client.stop()
+            except ConnectionError:
+                LOGGER.info("%s was already terminated; skipping stop.", client_name)
+            except Exception:
+                LOGGER.warning("Failed to stop %s cleanly:\\n%s", client_name, format_exc())
 
         await db.disconnect()
         LOGGER.info("Services stopped successfully.")
