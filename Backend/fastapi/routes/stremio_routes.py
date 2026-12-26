@@ -16,7 +16,6 @@ import httpx
 
 from Backend import __version__, db
 from Backend.helper.poster_provider import _abs_media_url, _apply_fanart, _poster_url
-from Backend.helper.low_quality import detect_low_quality
 from Backend.helper.multipart_video import with_video_part
 from Backend.helper.database import META_PROJECTION
 from Backend.helper.auto_catalog import catalog_sort_key
@@ -1943,9 +1942,6 @@ def _streams_from_global_results(token: str, global_results: list) -> list:
                                is_split=is_split, parts=r.get("part_count", 0), channel=r.get("source_chat"))
         if custom:
             stream_name, stream_title = custom
-        if cam := detect_low_quality(r["title"]):
-            stream_name = f"⚠️ {cam} {stream_name}"
-            stream_title = f"{stream_title}\n⚠️ Camrip: theatre-quality copy"
         url = with_sig(f"{SettingsManager.current().base_url}/dl/{token}/{r['token']}/{quote(r['title'])}", token, r['token'])
         if cf_enabled():
             cf_url = cf_stream_url(token, r['token'], quote(r['title']))
@@ -2257,9 +2253,6 @@ async def get_streams(
                     )
                     if custom:
                         name, title = custom
-                    if cam := detect_low_quality(filename):
-                        name = f"⚠️ {cam} {name}"
-                        title = f"{title}\n⚠️ Camrip: theatre-quality copy"
                     if quality.get("video_part"):
                         name = f"{name} Part {quality['video_part']}"
                     if combined:
@@ -2316,6 +2309,40 @@ async def get_streams(
                 LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
         return {"streams": ([prompt] if prompt else []) + broadcast_cards}
 
+    # If every indexed movie copy is theatrical, show one title-level warning
+    # instead of repeating a CAMRip warning on each playable stream.
+    theatrical_notice = None
+    if media_type == "movie" and media_details and media_details.get("telegram"):
+        try:
+            from Backend.helper.low_quality import release_flags
+            movie_files = [q for q in media_details.get("telegram", []) if q.get("id")]
+            theatrical_files = [q for q in movie_files if release_flags(q, media_details.get("title") or "")[0]]
+            if movie_files and len(theatrical_files) == len(movie_files):
+                ott_date = None
+                ott_released = False
+                if tmdb_id:
+                    try:
+                        from Backend.helper.ott_radar import title_status, _short_date
+                        status = await title_status("movie", int(tmdb_id))
+                        if status.get("date"):
+                            ott_date = _short_date(status["date"])
+                        ott_released = status.get("state") in ("streaming", "released")
+                    except Exception as exc:
+                        LOGGER.debug("Theatrical-only OTT date lookup skipped: %s", exc)
+                date_line = f"\nIndia OTT release: {ott_date}" if ott_date else "\nIndia OTT release date is not available yet."
+                notice_text = (
+                    "Released on OTT but only CAMRip is available for now." if ott_released
+                    else "Only CAM/TS theatrical copies are available for this title."
+                )
+                theatrical_notice = {
+                    "name": "⚠️ Theatrical copies only",
+                    "title": notice_text + date_line,
+                    "description": (notice_text if ott_released else "Only CAM/TS theatrical copies are currently indexed. A digital release may be added later.") + date_line,
+                    "behaviorHints": {"notWebReady": True},
+                }
+        except Exception as exc:
+            LOGGER.debug("Theatrical-only stream notice skipped: %s", exc)
+
     ascending = config.get("quality_sort") == "asc"
     if is_combined:
         streams.sort(key=lambda s: s.get("episode_start", 0))
@@ -2335,6 +2362,8 @@ async def get_streams(
         if name_count[s["name"]] > 1 and SettingsManager.current().stream_formatter == "default":
             seen[s["name"]] = seen.get(s["name"], 0) + 1
             s["name"] = f"{s['name']} ({seen[s['name']]})"
+    if theatrical_notice:
+        streams.insert(0, theatrical_notice)
     streams.extend(broadcast_cards)
     return {"streams": streams}
 
