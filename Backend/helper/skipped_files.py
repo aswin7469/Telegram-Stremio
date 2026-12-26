@@ -52,6 +52,7 @@ async def ensure_skipped_indexes(tracking) -> None:
 async def record_skip(
     chat_id, msg_id, name: str, reason: dict, source: str = "Receiver",
     caption: str = "", chat_title: str = "", copy_link: str = "", size: int = 0,
+    skip_chat_id=None, skip_msg_id=None,
 ) -> bool:
     try:
         coll = _collection()
@@ -76,6 +77,9 @@ async def record_skip(
         }
         if copy_link:
             fields["copy_link"] = copy_link
+        if skip_chat_id is not None and skip_msg_id is not None:
+            fields["skip_chat_id"] = _bare_chat_id(skip_chat_id)
+            fields["skip_msg_id"] = int(skip_msg_id)
         await coll.update_one(
             {"chat_id": bare, "msg_id": int(msg_id)},
             {"$set": fields, "$inc": {"attempts": 1}, "$setOnInsert": {"first_seen": now}},
@@ -105,6 +109,8 @@ async def record_skipped_message(message, reason: dict, source: str = "Receiver"
             chat_title=getattr(chat, "title", None) or "",
             copy_link=copy_link,
             size=getattr(media, "file_size", 0) or 0,
+            skip_chat_id=getattr(getattr(copy, "chat", None), "id", None) if copy is not None else None,
+            skip_msg_id=getattr(copy, "id", None) if copy is not None else None,
         )
     except Exception as e:
         LOGGER.warning(f"[Skipped] Could not record skipped message: {e}")
@@ -202,17 +208,37 @@ async def retry_skipped(client, entry_id, override_id: str | None = None, force_
     if client is None:
         return {"ok": False, "status": 503, "error": "No Telegram client is connected yet."}
 
+    original_chat = int(f"-100{entry['chat_id']}")
+    message = None
     try:
-        message = await client.get_messages(int(f"-100{entry['chat_id']}"), int(entry["msg_id"]))
+        message = await client.get_messages(original_chat, int(entry["msg_id"]))
     except Exception as e:
-        return {"ok": False, "status": 502, "error": f"Could not read the original message: {e}"}
+        LOGGER.warning("[Skipped] Could not fetch original message %s: %s", entry.get("msg_id"), e)
+    used_skip_copy = False
     if not message or getattr(message, "empty", False) or not (getattr(message, "video", None) or getattr(message, "document", None)):
-        return {"ok": False, "status": 404,
-                "error": "The original message no longer exists. Forward the copy from the skip channel to a library channel instead."}
+        skip_chat_id, skip_msg_id = entry.get("skip_chat_id"), entry.get("skip_msg_id")
+        if skip_chat_id and skip_msg_id:
+            try:
+                message = await client.get_messages(int(f"-100{skip_chat_id}"), int(skip_msg_id))
+                used_skip_copy = bool(message and not getattr(message, "empty", False))
+            except Exception as e:
+                LOGGER.warning("[Skipped] Could not fetch saved skip-channel copy: %s", e)
+        if not message or getattr(message, "empty", False):
+            return {"ok": False, "status": 404,
+                    "error": "Neither the original message nor its saved skip-channel copy is available."}
 
     from Backend.pyrofork.plugins.receiver import reingest_message
     result = await reingest_message(client, message, override_id=override_id, force_episode=force_episode)
     if result.get("ok"):
+        if used_skip_copy:
+            try:
+                await client.copy_message(
+                    chat_id=original_chat,
+                    from_chat_id=message.chat.id,
+                    message_id=message.id,
+                )
+            except Exception as e:
+                LOGGER.warning("[Skipped] Re-indexed saved copy but could not return it to source channel %s: %s", original_chat, e)
         await delete_skipped([entry_id])
         return {"ok": True, "title": result.get("title") or "", "media_type": result.get("media_type") or ""}
 
