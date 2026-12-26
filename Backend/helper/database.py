@@ -1,4 +1,5 @@
 import functools
+import json
 import re
 import secrets
 import string
@@ -15,7 +16,7 @@ from pymongo import ASCENDING, DESCENDING
 
 from Backend.config import Telegram
 from Backend.helper.bounded import BoundedDict
-from Backend.helper.encrypt import decode_string, encode_string
+from Backend.helper.encrypt import base62_encode, compress_data, decode_string, encode_string
 from Backend.helper.low_quality import detect_low_quality
 from Backend.helper.modal import Episode, MovieSchema, QualityDetail, QualityPart, Season, TVShowSchema
 from Backend.helper.file_variants import is_redundant, signature
@@ -1990,9 +1991,29 @@ class Database:
             "tv_shows": [convert_objectid_to_str(result) for result in results],
         }
 
+    #----- Single files keep only the encoded stream id; split files also list their parts
+    @staticmethod
+    def _link_match(prefix: str, channel: int, msg_id: int) -> dict:
+        chats = [channel, int(f"-100{channel}")]
+        ids = [base62_encode(compress_data(json.dumps({"chat_id": c, "msg_id": msg_id}))) for c in chats]
+        part = {"msg_id": msg_id, "chat_id": {"$in": chats}}
+        return {"$or": [
+            {f"{prefix}.id": {"$in": ids}},
+            {f"{prefix}.parts": {"$elemMatch": part}},
+        ]}
+
     #----- Mongo filters for a title/file/link search: (tv, movie)
     @staticmethod
     def search_matches(query: str, extra_filter: Optional[dict] = None) -> Tuple[dict, dict]:
+        #----- A private post link is an exact file lookup, served by indexes
+        link = re.search(r"t\.me/c/(\d+)/(?:\d+/)?(\d+)", query, re.I)
+        if link:
+            matches = []
+            for prefix in ("seasons.episodes.telegram", "telegram"):
+                match = Database._link_match(prefix, int(link.group(1)), int(link.group(2)))
+                matches.append({"$and": [match, extra_filter]} if extra_filter else match)
+            return matches[0], matches[1]
+
         words = query.split()
         regex_query = {
             '$regex': '.*'.join(map(re.escape, words)), 
@@ -2009,17 +2030,6 @@ class Database:
             {"original_title": regex_query}, {"imdb_id": regex_query},
             {"telegram.name": regex_query},
         ]
-        # Accept a Telegram file/post URL as a direct lookup.
-        link = re.search(r"t\\.me/(?:c/(\\d+)|([A-Za-z][\\w]{3,}))/(?:\\d+/)?(\\d+)", query, re.I)
-        if link and link.group(1):
-            channel, message_id = link.group(1), int(link.group(3))
-            full_chat = int(f"-100{channel}")
-            tv_terms.extend([
-                {"seasons.episodes.telegram.msg_id": message_id, "seasons.episodes.telegram.chat_id": {"$in": [full_chat, channel, str(full_chat), str(channel)]}},
-            ])
-            movie_terms.extend([
-                {"telegram.msg_id": message_id, "telegram.chat_id": {"$in": [full_chat, channel, str(full_chat), str(channel)]}},
-            ])
         imdb_match = re.search(r"\\b(tt\\d{7,10})\\b", query, re.I)
         if imdb_match:
             tv_terms.append({"imdb_id": imdb_match.group(1).lower()})
