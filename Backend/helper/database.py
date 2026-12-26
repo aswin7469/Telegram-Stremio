@@ -2007,18 +2007,33 @@ class Database:
                 '$options': 'i'
             }
 
-            tv_match = {"$or": [
-                {"title": regex_query},
-                {"title_english": regex_query},
-                {"original_title": regex_query},
-                {"seasons.episodes.telegram.name": regex_query}
-            ]}
-            movie_match = {"$or": [
-                {"title": regex_query},
-                {"title_english": regex_query},
-                {"original_title": regex_query},
-                {"telegram.name": regex_query}
-            ]}
+            tv_terms = [
+                {"title": regex_query}, {"title_english": regex_query},
+                {"original_title": regex_query}, {"imdb_id": regex_query},
+                {"seasons.episodes.telegram.name": regex_query},
+            ]
+            movie_terms = [
+                {"title": regex_query}, {"title_english": regex_query},
+                {"original_title": regex_query}, {"imdb_id": regex_query},
+                {"telegram.name": regex_query},
+            ]
+            # Accept a Telegram file/post URL as a direct lookup.
+            link = re.search(r"t\\.me/(?:c/(\\d+)|([A-Za-z][\\w]{3,}))/(?:\\d+/)?(\\d+)", query, re.I)
+            if link and link.group(1):
+                channel, message_id = link.group(1), int(link.group(3))
+                full_chat = int(f"-100{channel}")
+                tv_terms.extend([
+                    {"seasons.episodes.telegram.msg_id": message_id, "seasons.episodes.telegram.chat_id": {"$in": [full_chat, channel, str(full_chat), str(channel)]}},
+                ])
+                movie_terms.extend([
+                    {"telegram.msg_id": message_id, "telegram.chat_id": {"$in": [full_chat, channel, str(full_chat), str(channel)]}},
+                ])
+            imdb_match = re.search(r"\\b(tt\\d{7,10})\\b", query, re.I)
+            if imdb_match:
+                tv_terms.append({"imdb_id": imdb_match.group(1).lower()})
+                movie_terms.append({"imdb_id": imdb_match.group(1).lower()})
+            tv_match = {"$or": tv_terms}
+            movie_match = {"$or": movie_terms}
             if extra_filter:
                 tv_match = {"$and": [tv_match, extra_filter]}
                 movie_match = {"$and": [movie_match, extra_filter]}

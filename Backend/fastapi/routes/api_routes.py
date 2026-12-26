@@ -170,6 +170,7 @@ async def list_media_api(
     search: str = Query("", max_length=100),
     custom: bool = Query(False),
     review: bool = Query(False),
+    sort_by: str = Query("modified", regex="^(size|modified|added)$"),
 ):
     try:
         key = "movies" if media_type == "movie" else "tv_shows"
@@ -188,10 +189,16 @@ async def list_media_api(
                 "total_pages": (total + page_size - 1) // page_size,
                 key: result["results"],
             }
-        elif media_type == "movie":
-            resp = await db.sort_movies([], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
         else:
-            resp = await db.sort_tv_shows([], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+            sort_fields = {
+                "size": [("telegram.file_size", "desc")],
+                "modified": [("updated_on", "desc")],
+                "added": [("added_at", "desc")],
+            }
+            if media_type == "movie":
+                resp = await db.sort_movies(sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+            else:
+                resp = await db.sort_tv_shows(sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
         _resolve_covers(resp.get(key))
         return resp
     except Exception as e:

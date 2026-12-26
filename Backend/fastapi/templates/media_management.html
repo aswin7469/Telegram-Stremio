@@ -29,6 +29,11 @@
             <i class="fa-solid fa-triangle-exclamation text-xs"></i> Needs review
         </label>
         </div>
+        <select id="sort-select" class="field w-full md:w-56" onchange="applySort()">
+            <option value="modified">Recently modified</option>
+            <option value="added">Recently added</option>
+            <option value="size">Largest files first</option>
+        </select>
         <div class="relative flex-1 min-w-0">
             <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary text-sm pointer-events-none"></i>
             <input type="search" id="search-input" enterkeyhint="search" autocomplete="off"
@@ -113,10 +118,17 @@
 <script>
     let currentPage = 1;
     let currentSearch = '';
+    let currentSort = new URLSearchParams(location.search).get('sort_by') || 'modified';
     let isLoading = false;
     const mediaType = '{{ media_type }}';
     const isCustom = {{ 'true' if custom else 'false' }};
     const isReview = {{ 'true' if review else 'false' }};
+
+    document.getElementById('sort-select').value = currentSort;
+    function applySort() {
+        currentSort = document.getElementById('sort-select').value || 'modified';
+        loadMedia(1, currentSearch);
+    }
 
     function applyListFilters() {
         const params = new URLSearchParams({ media_type: mediaType });
@@ -160,7 +172,7 @@
         if (isCustom) params.set('custom', '1');
         if (isReview) params.set('review', '1');
         if (page > 1) params.set('page', page);
-        if (search) params.set('search', search);
+        if (search) params.set('search', search);\n        if (currentSort !== 'modified') params.set('sort_by', currentSort);
         history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
     }
 
@@ -173,7 +185,7 @@
         syncPageUrl(page, search);
 
         try {
-            const url = `/api/media/list?media_type=${mediaType}&page=${page}&page_size=${PAGE_SIZE}&search=${encodeURIComponent(search)}&custom=${isCustom ? 1 : 0}&review=${isReview ? 1 : 0}`;
+            const url = `/api/media/list?media_type=${mediaType}&page=${page}&page_size=${PAGE_SIZE}&search=${encodeURIComponent(search)}&custom=${isCustom ? 1 : 0}&review=${isReview ? 1 : 0}&sort_by=${encodeURIComponent(currentSort)}`;
             const response = await fetch(url, {
                 method: 'GET',
                 credentials: 'same-origin',
