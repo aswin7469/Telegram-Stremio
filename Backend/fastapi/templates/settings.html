@@ -601,6 +601,11 @@
 
             <!-- Payment method -->
             <div style="margin-bottom:1rem">
+                <label><input type="checkbox" id="free_access_requests" {% if settings.free_access_requests %}checked{% endif %}> Allow free access requests</label>
+                <label class="s-label" for="free_access_days">Free access days</label>
+                <input type="number" min="1" id="free_access_days" class="s-input" value="{{ settings.free_access_days }}">
+                <label class="s-label" for="subscription_approval_message">Extra message sent after approval</label>
+                <textarea id="subscription_approval_message" class="s-input" rows="3">{{ settings.subscription_approval_message }}</textarea>
                 <label class="s-label" for="payment_instructions">Payment Instructions
                     <span style="font-weight:400;text-transform:none;letter-spacing:0">
                         — shown to users when they pick a plan (UPI ID, bank details, etc.)</span>
@@ -1828,6 +1833,9 @@ async function saveSettings() {
         subscription:                  document.getElementById('subscription').checked,
         subscription_group_id:         parseInt(document.getElementById('subscription_group_id').value || '0', 10),
         payment_instructions:          document.getElementById('payment_instructions').value.trim(),
+        free_access_requests:          document.getElementById('free_access_requests').checked,
+        free_access_days:              Number(document.getElementById('free_access_days').value || 30),
+        subscription_approval_message: document.getElementById('subscription_approval_message').value.trim(),
         payment_qr_url:                document.getElementById('payment_qr_url').value.trim(),
         approver_ids:                  collectList('approver_ids').map(Number),
         http_proxy_url:                document.getElementById('http_proxy_url').value.trim(),
@@ -2020,6 +2028,9 @@ function renderSettings(s) {
     const titles = s.channel_titles || {};
     rebuildAuthChannels(s.auth_channels, s.anime_channels, titles);
     rebuildSimpleList('approver_ids_items', s.approver_ids, 'number');
+    document.getElementById('free_access_requests').checked = !!s.free_access_requests;
+    document.getElementById('free_access_days').value = s.free_access_days || 30;
+    document.getElementById('subscription_approval_message').value = s.subscription_approval_message || '';
     rebuildSimpleList('multi_tokens_items', s.multi_tokens, 'text');
     rebuildSimpleList('helper_tokens_items', s.helper_tokens, 'text');
     rebuildSimpleList('global_search_channels_items', s.global_search_channels, 'text', titles);

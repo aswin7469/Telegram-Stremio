@@ -59,7 +59,8 @@ async def send_start_message(client: Client, message: Message):
 
         if not is_active:
             plans = await db.get_subscription_plans()
-            if not plans:
+            allow_free = SettingsManager.current().free_access_requests
+            if not plans and not allow_free:
                 return await message.reply_text(
                     '<b>Welcome to the Telegram Stremio Private Group!</b>\n\n'
                     'Currently, no subscription plans are set up. Please contact the administrator.',
@@ -70,7 +71,7 @@ async def send_start_message(client: Client, message: Message):
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton(f"{plan['days']} Days - {_currency_symbol(plan.get('currency'))}{plan['price']}", callback_data=f"plan_{plan['_id']}")]
                 for plan in plans
-            ])
+            ] + ([[InlineKeyboardButton("🎁 Request Free Access", callback_data="request_free_access")]] if allow_free else []))
             return await message.reply_text(
                 '<b>Welcome to the Telegram Stremio Private Group!</b>\n\n'
                 'Access to this bot and the Stremio Addon requires an active subscription.\n'

@@ -398,6 +398,39 @@ class Database:
             upsert=True
         )
 
+    async def create_free_access_request(self, user_id: int, days: int) -> bool:
+        # Selecting a paid plan is only a draft until a screenshot is submitted.
+        # Allow switching that draft to free access, but keep submitted requests.
+        user = await self.get_user(user_id)
+        if not user:
+            return False
+        pending = user.get("pending_payment")
+        if pending is not None:
+            if not isinstance(pending, dict):
+                return False
+            if (pending.get("request_type") == "free"
+                    or pending.get("msg_id", 0) != 0
+                    or pending.get("admin_messages")):
+                return False
+        # Compare the exact snapshot so concurrent submissions cannot be replaced.
+        pending_filter = pending if "pending_payment" in user else {"$exists": False}
+        result = await self.dbs["tracking"]["users"].update_one(
+            {"_id": user_id, "pending_payment": pending_filter},
+            {"$set": {"pending_payment": {
+                "duration": days, "price": 0, "currency": "INR", "msg_id": 0,
+                "date": datetime.utcnow(), "request_type": "free", "admin_messages": [],
+            }}},
+        )
+        return result.modified_count > 0
+
+    async def add_free_access_admin_message(self, user_id: int, chat_id: int, message_id: int):
+        await self.dbs["tracking"]["users"].update_one(
+            {"_id": user_id, "pending_payment.request_type": "free"},
+            {"$push": {"pending_payment.admin_messages": {
+                "chat_id": chat_id, "message_id": message_id, "is_text": True,
+            }}},
+        )
+
     async def approve_payment(self, user_id: int) -> Optional[dict]:
         #----- Claim the pending payment atomically: a second approver finds nothing and gets None
         user = await self.dbs["tracking"]["users"].find_one_and_update(
