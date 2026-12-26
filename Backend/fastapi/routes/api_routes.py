@@ -1094,6 +1094,12 @@ async def apply_media_rescan_api(request: Request, tmdb_id: str | int, db_index:
     await mark_manual(db, media_type, updated_doc.get("tmdb_id"), updated_doc.get("db_index", db_index))
     updated_doc.pop("needs_review", None)
     updated_doc["review_ok"] = True
+    if media_type == "tv":
+        try:
+            from Backend.helper.manual_match_learning import learn_from_manual_correction
+            await learn_from_manual_correction(db, media_type, updated_doc)
+        except Exception as exc:
+            LOGGER.warning(f"[MatchLearning] could not save correction: {exc}")
     asyncio.create_task(retag_media(_scan_client(), media_type, updated_doc))
     #----- Language / OTT catalogs for the new match (held back while it was flagged)
     start_single_media_catalog_sync(db, tmdb_id=updated_doc.get("tmdb_id"), media_type=media_type)

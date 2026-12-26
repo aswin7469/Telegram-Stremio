@@ -190,6 +190,17 @@ async def metadata(
 
     default_id = _resolve_default_id(override_id, filename)
 
+    #----- Reuse a dashboard correction for later episodes of the same series
+    if not default_id and season is not None and episode is not None:
+        try:
+            from Backend import db as app_db
+            from Backend.helper.manual_match_learning import find_learned_series_match
+            if learned := await find_learned_series_match(app_db, title, season, episode, year):
+                default_id = learned["default_id"]
+                LOGGER.info(f"[MatchLearning] {title} -> {learned.get('target_title')}")
+        except Exception as exc:
+            LOGGER.warning(f"[MatchLearning] lookup failed: {exc}")
+
     try:
         encoded_string = await encode_string({"chat_id": channel, "msg_id": msg_id})
     except Exception:
