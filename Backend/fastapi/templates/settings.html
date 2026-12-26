@@ -1044,6 +1044,21 @@ document.addEventListener('DOMContentLoaded', sessLoadStatus);
         </label>
     </div>
 
+    <div class="settings-card">
+        <h2><i class="fa-solid fa-pause"></i> Automatic Task Pausing</h2>
+        <label class="toggle-wrap">
+            <input type="checkbox" class="toggle-input" id="pause_tasks_when_users_online"
+                {% if settings.pause_tasks_when_users_online %}checked{% endif %}>
+            <span class="toggle-track"></span>
+            <span class="toggle-label">
+                <strong>Pause maintenance tasks while users are online</strong>
+                <span style="color:var(--text-sec);font-size:0.8rem;display:block">
+                    Pause channel scans, imports, cleanup and other maintenance work while viewers are active. Tasks resume after the offline grace period.
+                </span>
+            </span>
+        </label>
+    </div>
+
     <!-- ── Skip Channel (metadata failures) ────────────────────────────── -->
     <div class="settings-card">
         <h2><i class="fa-solid fa-inbox"></i> Skip Channel</h2>
@@ -2007,6 +2022,7 @@ async function saveSettings() {
         manual_channels:               collectList('manual_channels'),
         announce_new_content:          document.getElementById('announce_new_content').checked,
         cleanup_captions:               document.getElementById('cleanup_captions').checked,
+        pause_tasks_when_users_online:  document.getElementById('pause_tasks_when_users_online').checked,
         announcement_channel:          (function(){const el=document.getElementById('announcement_channel');return el.dataset.id||extractChannelId(el.value.trim());})(),
         announcement_poster_provider:   document.getElementById('announcement_poster_provider').value,
         log_channel:                    document.getElementById('log_channel').value.trim(),

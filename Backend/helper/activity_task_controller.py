@@ -49,6 +49,15 @@ async def monitor_viewer_activity(link_checker, poll_seconds: int = 15, offline_
 
     while True:
         try:
+            from Backend.helper.settings_manager import SettingsManager
+            enabled = SettingsManager.current().pause_tasks_when_users_online
+            if not enabled:
+                if paused:
+                    resume_all()
+                    paused = False
+                    offline_since = None
+                await asyncio.sleep(max(5, int(poll_seconds)))
+                continue
             overview = await get_activity_overview(page=1, per_page=1)
             online_count = int(overview.get("online_count") or 0)
             if online_count > 0:

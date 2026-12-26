@@ -69,6 +69,7 @@ _DEFAULTS: Dict[str, Any] = {
     "log_channel": "",
     "log_bot_token": "",
     "cleanup_captions": False,
+    "pause_tasks_when_users_online": True,
     "skip_channel": "",
     "delete_on_metadata_fail": False,
     "better_poster_enabled": False,
@@ -234,6 +235,10 @@ class Settings:
     @property
     def cleanup_captions(self) -> bool:
         return bool(self._d.get("cleanup_captions", False))
+
+    @property
+    def pause_tasks_when_users_online(self) -> bool:
+        return bool(self._d.get("pause_tasks_when_users_online", True))
 
     @property
     def announce_new_content(self) -> bool:
