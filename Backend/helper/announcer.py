@@ -5,6 +5,7 @@ from pyrogram.enums import ParseMode
 from pyrogram.errors import FloodWait, MessageDeleteForbidden, MessageIdInvalid
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from Backend.helper.low_quality import detect_low_quality
 from Backend import db
 from Backend.helper.settings_manager import SettingsManager
 from Backend.logger import LOGGER
@@ -65,6 +66,9 @@ def _build_caption(info: dict) -> str:
         lines.append(f"🎭 <b>Genres:</b> {', '.join(genres[:4])}")
     if info.get("quality"):
         lines.append(f"📶 <b>Quality:</b> {info['quality']}")
+
+    if cam := detect_low_quality(info.get("file_name")):
+        lines.append(f"⚠️ <b>Camrip warning:</b> this is a {cam} copy, expect poor picture or sound.")
 
     desc = (info.get("description") or "").strip()
     if desc:
