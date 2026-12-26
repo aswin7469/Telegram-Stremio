@@ -13,6 +13,7 @@ LOW_QUALITY_UPLOAD_MODES = ("off", "skip", "skip_notify")
 #----- Default values (used when nothing exists in the DB yet)
 _DEFAULTS: Dict[str, Any] = {
     "replace_mode": True,
+    "allow_user_uploads": False,
     "hide_missing_posters": False,
     "trakt_api": "",
     "search_bot_username": "",
@@ -154,6 +155,10 @@ class Settings:
     @property
     def search_bot_username(self) -> str:
         return str(self._d.get("search_bot_username") or "").strip()
+
+    @property
+    def allow_user_uploads(self) -> bool:
+        return bool(self._d.get("allow_user_uploads", False))
 
     @property
     def replace_mode(self) -> bool:

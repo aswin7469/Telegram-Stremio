@@ -90,8 +90,9 @@ async def process_file():
 
 
 #----- Insert one prepared file; returns the inserted/updated id (None when the insert failed)
-async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, stamp, record_failure: bool = True):
-    insert_status: dict = {}
+async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, stamp, record_failure: bool = True,
+                       status: dict | None = None):
+    insert_status: dict = {} if status is None else status
     async with db_lock:
         updated_id = await db.insert_media(metadata_info, channel=channel, msg_id=msg_id, size=size, raw_size=raw_size, name=title, status=insert_status)
         if updated_id:
@@ -275,7 +276,7 @@ async def _prepare_upload(client, message, override_id=None, season_hint=None, s
 #----- Re-run a library message through the upload path and insert it now (admin Retry / Fix with ID).
 #----- Returns {"ok": True, "title", "media_type"} or {"ok": False, "reason": {...}}.
 async def reingest_message(client: Client, message: Message, override_id: str | None = None,
-                           force_episode: tuple | None = None) -> dict:
+                           force_episode: tuple | None = None, out: dict | None = None) -> dict:
     if not _is_supported_media(message):
         return {"ok": False, "reason": make_reason("parse_error", "Not a supported video file")}
 
@@ -300,7 +301,11 @@ async def reingest_message(client: Client, message: Message, override_id: str | 
 
     stamp = message if override_id or has_raw_ref(message.caption) else None
     metadata_info = prepared[0]
-    if not await _process_one(*prepared, stamp, record_failure=False):
+    #----- ``out`` lets a caller see the matched title and whether it was a duplicate
+    status = None
+    if out is not None:
+        out["metadata"], status = metadata_info, out.setdefault("status", {})
+    if not await _process_one(*prepared, stamp, record_failure=False, status=status):
         return {"ok": False, "reason": make_reason("insert_failed", metadata_info.get("title") or "")}
     return {"ok": True, "title": metadata_info.get("title") or "", "media_type": metadata_info.get("media_type") or ""}
 
