@@ -66,6 +66,7 @@ _DEFAULTS: Dict[str, Any] = {
     "announce_new_content": False,
     "announcement_channel": "",
     "announcement_poster_provider": "listing",
+    "cleanup_captions": False,
     "skip_channel": "",
     "delete_on_metadata_fail": False,
     "better_poster_enabled": False,
@@ -227,6 +228,10 @@ class Settings:
         if not isinstance(raw, dict):
             return {}
         return {str(k): str(v) for k, v in raw.items() if k and v}
+
+    @property
+    def cleanup_captions(self) -> bool:
+        return bool(self._d.get("cleanup_captions", False))
 
     @property
     def announce_new_content(self) -> bool:

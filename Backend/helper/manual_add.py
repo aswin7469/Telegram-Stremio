@@ -1,9 +1,10 @@
 import re
+import html
 from typing import Optional, Tuple
 
 from Backend.helper.encrypt import decode_string
 from Backend.helper.metadata.common import ID_REFS
-from Backend.helper.metadata import caption_with_id, caption_with_links, has_raw_ref, parse_media_name
+from Backend.helper.metadata import build_id_link, caption_with_id, caption_with_links, has_raw_ref, parse_media_name
 from Backend.helper.pyro import clean_filename, finalize_media_name, get_readable_file_size, is_media, message_has_thumb
 from Backend.helper.split_files import parse_split_info, strip_part_suffix
 from Backend.logger import LOGGER
@@ -141,16 +142,63 @@ def tagged_for(text: str, info: dict) -> bool:
     )
 
 
+_CAPTION_FILENAME = re.compile(
+    r"(?im)^\s*[_`*]*([^\r\n`*<>]+?\.(?:mkv|mp4|m4v|avi|mov|wmv|flv|webm|mpeg|mpg|ts|m2ts|3gp))[_`*]*\s*$"
+)
+
+
+def _full_media_filename(message) -> str:
+    """Prefer a release filename embedded in the caption, then Telegram's file name."""
+    media = message.video or message.document
+    caption = str(getattr(message, "caption", None) or "")
+    match = _CAPTION_FILENAME.search(caption)
+    if match:
+        return html.unescape(match.group(1).strip())
+    actual_name = str(getattr(media, "file_name", None) or "").strip()
+    if actual_name and re.search(r"\.[a-z0-9]{2,5}$", actual_name, re.I):
+        return html.unescape(actual_name)
+    return ""
+
+
+def build_cleanup_caption(message, metadata_info: dict) -> str:
+    """Build a cleaned filename caption with file details and a metadata deeplink."""
+    media = message.video or message.document
+    full_filename = clean_filename(_full_media_filename(message))
+    if full_filename:
+        from Backend.helper.pyro import get_readable_file_size
+        size = get_readable_file_size(getattr(media, "file_size", 0) or 0)
+        chat = getattr(message, "chat", None)
+        db_name = (getattr(chat, "title", None) or getattr(chat, "username", None)
+                   or str(getattr(chat, "id", "Unknown channel")))
+        link = build_id_link(
+            metadata_info.get("imdb_id"), metadata_info.get("tmdb_id"),
+            metadata_info.get("media_type", "movie"),
+        )
+        if link:
+            filename_html = html.escape(full_filename, quote=False)
+            link_label = "IMDb" if "imdb.com" in link.lower() else "TMDb"
+            return (
+                f"{filename_html}\n\n"
+                f"Size: {html.escape(str(size), quote=False)}\n"
+                f"DB: {html.escape(str(db_name), quote=False)}\n\n"
+                f'<a href="{html.escape(link, quote=True)}">{link_label}</a>'
+            )
+    base = (getattr(message, "caption", None) or getattr(media, "file_name", None) or "")
+    return caption_with_id(base, metadata_info)
+
+
 async def stamp_caption_with_id(message, metadata_info: dict) -> bool:
     try:
-        if not has_raw_ref(message.caption) and tagged_for(caption_with_links(message), metadata_info):
-            return False
+        from Backend.helper.settings_manager import SettingsManager
+        settings = SettingsManager.current()
+        if not settings.cleanup_captions:
+            if not has_raw_ref(message.caption) and tagged_for(caption_with_links(message), metadata_info):
+                return False
         media = message.video or message.document
         base = (getattr(message, "caption", None) or getattr(media, "file_name", None) or "")
-        new_caption = caption_with_id(base, metadata_info)
+        new_caption = build_cleanup_caption(message, metadata_info) if settings.cleanup_captions else caption_with_id(base, metadata_info)
         if not new_caption:
             return False
-
         await edit_message(message.chat.id, message.id, new_caption)
         return True
     except Exception as e:

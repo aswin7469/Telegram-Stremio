@@ -990,6 +990,22 @@ document.addEventListener('DOMContentLoaded', sessLoadStatus);
 </div>
 
 
+    <!-- ── Ingested media caption cleanup ─────────────────────────────── -->
+    <div class="settings-card">
+        <h2><i class="fa-solid fa-broom"></i> Ingested Media Cleanup</h2>
+        <label class="toggle-wrap">
+            <input type="checkbox" class="toggle-input" id="cleanup_captions"
+                {% if settings.cleanup_captions %}checked{% endif %}>
+            <span class="toggle-track"></span>
+            <span class="toggle-label">
+                <strong>Clean captions and add metadata link</strong>
+                <span style="color:var(--text-sec);font-size:0.8rem;display:block">
+                    After a file is indexed, replace its caption with the cleaned release filename, file size, source channel and a clickable IMDb link (TMDb when IMDb is unavailable). The original Telegram filename is not renamed.
+                </span>
+            </span>
+        </label>
+    </div>
+
     <!-- ── Skip Channel (metadata failures) ────────────────────────────── -->
     <div class="settings-card">
         <h2><i class="fa-solid fa-inbox"></i> Skip Channel</h2>
@@ -1867,6 +1883,7 @@ async function saveSettings() {
         global_search_channels:        collectList('global_search_channels'),
         manual_channels:               collectList('manual_channels'),
         announce_new_content:          document.getElementById('announce_new_content').checked,
+        cleanup_captions:               document.getElementById('cleanup_captions').checked,
         announcement_channel:          (function(){const el=document.getElementById('announcement_channel');return el.dataset.id||extractChannelId(el.value.trim());})(),
         announcement_poster_provider:   document.getElementById('announcement_poster_provider').value,
         skip_channel:                  (function(){const el=document.getElementById('skip_channel');return el.dataset.id||extractChannelId(el.value.trim());})(),
