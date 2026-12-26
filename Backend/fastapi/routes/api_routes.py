@@ -1969,6 +1969,22 @@ async def update_settings_api(payload: dict) -> dict:
         if not isinstance(values, list) or any(v not in RESOLUTIONS for v in values):
             raise HTTPException(status_code=400, detail="Invalid ingestion resolutions.")
         payload["ingestion_resolutions"] = list(dict.fromkeys(values))
+    if "posterplus_poster_url" in payload:
+        from Backend.helper.posterplus import validate_poster_url
+        try:
+            payload["posterplus_poster_url"] = validate_poster_url(payload["posterplus_poster_url"]) if payload["posterplus_poster_url"] else ""
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    if payload.get("posterplus_poster_enabled") and not payload.get("posterplus_poster_url", SettingsManager.current().posterplus_poster_url):
+        raise HTTPException(status_code=400, detail="PostersPlus URL is required.")
+    if "pictorium_poster_url" in payload:
+        from Backend.helper.pictorium import validate_poster_url
+        try:
+            payload["pictorium_poster_url"] = validate_poster_url(payload["pictorium_poster_url"]) if payload["pictorium_poster_url"] else ""
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    if payload.get("pictorium_poster_enabled") and not payload.get("pictorium_poster_url", SettingsManager.current().pictorium_poster_url):
+        raise HTTPException(status_code=400, detail="Pictorium URL is required.")
     for key in bool_keys:
         if key in payload:
             payload[key] = bool(payload[key])

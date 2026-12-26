@@ -15,6 +15,7 @@ from pyrogram.errors import UserNotParticipant
 import httpx
 
 from Backend import __version__, db
+from Backend.helper.poster_provider import _abs_media_url, _apply_fanart, _poster_url
 from Backend.helper.low_quality import detect_low_quality
 from Backend.helper.multipart_video import with_video_part
 from Backend.helper.database import META_PROJECTION
@@ -454,17 +455,6 @@ GENRES = [
 ]
 
 
-#----- Turn a stored image reference into an absolute URL for Stremio clients.
-#----- Rebinds gradient covers and app-served /thumb paths to the current hosts.
-def _abs_media_url(value: str) -> str:
-    value = resolve_cover_url(value)
-    #----- tmpfiles.org links (old thumbnail uploads) expire after ~1 h: treat as missing
-    if "tmpfiles.org/" in value:
-        return ""
-    idx = value.find("/thumb/")
-    return f"{SettingsManager.current().base_url}{value[idx:]}" if idx != -1 else value
-
-
 #----- Episode artwork; a dead tmpfiles.org thumb falls back to this app's /thumb of the episode file
 async def _episode_thumbnail(episode: dict) -> str:
     value = episode.get("episode_backdrop") or episode.get("thumbnail") or ""
@@ -482,45 +472,6 @@ async def _episode_thumbnail(episode: dict) -> str:
         except Exception:
             continue
     return ""
-
-
-BETTERPOSTER_DEFAULT = "https://btttr.cc/poster/imdb/poster-default/{imdb_id}.jpg"
-RPDB_FREE = "https://api.ratingposterdb.com/t0-free-rpdb/imdb/poster-default/{imdb_id}.jpg"
-
-
-def _poster_url(imdb_id: str, fallback: str, media_type: str = "movie") -> str:
-    settings = SettingsManager.current()
-    if imdb_id:
-        if settings.spatial_poster_enabled and settings.spatial_poster:
-            return settings.spatial_poster.replace("{type}", media_type).replace("{imdb_id}", str(imdb_id))
-        if settings.better_poster_enabled:
-            template = settings.better_poster or BETTERPOSTER_DEFAULT
-            return template.replace("{imdb_id}", str(imdb_id))
-        if settings.rpdb_enabled:
-            key = settings.rpdb_api_key
-            template = (
-                f"https://api.ratingposterdb.com/{key}/imdb/poster-default/{{imdb_id}}.jpg"
-                if key else RPDB_FREE
-            )
-            return template.replace("{imdb_id}", str(imdb_id))
-    return _abs_media_url(fallback)
-
-
-async def _apply_fanart(meta: dict, item: dict) -> None:
-    if not SettingsManager.current().fanart_enabled:
-        return
-    try:
-        art = await fanart_artwork(item.get("imdb_id"), item.get("tmdb_id"), item.get("media_type"))
-    except Exception as e:
-        LOGGER.warning(f"[FANART] artwork lookup failed for {item.get('imdb_id')}: {e}")
-        return
-    if art.get("poster"):
-        meta["poster"] = art["poster"]
-    if art.get("logo"):
-        meta["logo"] = art["logo"]
-    if art.get("background"):
-        meta["background"] = art["background"]
-
 
 
 def _year_label(item: dict) -> str:
@@ -571,7 +522,7 @@ def convert_to_stremio_meta(item: dict) -> dict:
         "id": imdb,
         "type": media_type,
         "name": _display_title(item),
-        "poster": _poster_url(imdb, item.get("poster"), media_type),
+        "poster": _poster_url(imdb, item.get("poster"), tmdb_id=item.get("tmdb_id"), media_type=media_type),
         "logo": item.get("logo") or "",
         "year": _year_label(item) or item.get("release_year") or "",
         "releaseInfo": _year_label(item) or "",
@@ -1781,7 +1732,7 @@ async def get_meta(token: str, media_type: str, id: str, token_data: dict = Depe
         "year": _year_label(media) or (str(media.get("release_year")) if media.get("release_year") else ""),
         "imdbRating": str(media.get("rating") or "") if media.get("rating") not in (None, "") else "",
         "genres": media.get("genres") or [],
-        "poster": _poster_url(media.get("imdb_id") or imdb_id, media.get("poster"), "series" if media.get("media_type") == "tv" else "movie"),
+        "poster": _poster_url(media.get("imdb_id") or imdb_id, media.get("poster"), tmdb_id=media.get("tmdb_id"), media_type="series" if media.get("media_type") == "tv" else "movie"),
         "logo": media.get("logo") or "",
         "background": _abs_media_url(media.get("backdrop")),
         "imdb_id": media.get("imdb_id") or (id if not parsed["is_kitsu"] and not parsed.get("is_tmdb") else ""),
