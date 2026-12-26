@@ -215,9 +215,15 @@ def clean_filename(filename: str) -> str:
     if not filename:
         return "unknown_file"
 
+    #----- Info-card captions: keep only the release-name line; fold fancy unicode to ASCII
+    from Backend.helper.metadata.name_identity import extract_release_line, normalize_unicode_text, strip_channel_tags
+    filename = extract_release_line(filename)
+
     #----- 1 – Strip URLs that captions sometimes prepend
     filename = remove_urls(filename)
     
+    filename = normalize_unicode_text(filename)
+
     #----- 2 – Remove emoji sequences
     filename = _EMOJI_PATTERN.sub(" ", filename)
 
@@ -229,7 +235,7 @@ def clean_filename(filename: str) -> str:
     filename = re.sub(r"[^\x20-\x7E]", " ", filename)
 
     #----- 5 – Remove Telegram channel tags  (@ChannelName_ etc.)
-    filename = _CHANNEL_TAG_PATTERN.sub("", filename)
+    filename = strip_channel_tags(filename).replace("_", " ")
 
     #----- 6 – Remove codec / source tags that clutter the title region
     filename = _CODEC_TAG_PATTERN.sub(" ", filename)
@@ -274,6 +280,8 @@ def get_readable_time(seconds: int) -> str:
 #----- Build the display filename stored for a media entry: drop URLs, emoji and
 #----- decorative symbols, strip the split-part suffix (.001), and force a video extension.
 def finalize_media_name(title: str, is_split: bool = False) -> str:
+    from Backend.helper.metadata.name_identity import extract_release_line
+    title = extract_release_line(title)
     title = _DECORATION_PATTERN.sub(" ", _EMOJI_PATTERN.sub(" ", remove_urls(title)))
     title = re.sub(r"\s+", " ", title).strip().replace(" .", ".")
 

@@ -12,6 +12,8 @@ from Backend.helper.metadata.hints import TITLE_NOISE_WORDS, detect_hints, strip
 from Backend.helper.split_files import parse_combined_episodes, parse_split_info, strip_part_suffix
 from Backend.logger import LOGGER
 
+_RES_GLUED_RE = re.compile(r"(?i)(?<!\d)(?:240|360|480|576|720|1080|1440|2160|4320)p(?!\d)")
+
 _MULTIPART_RE = re.compile(r"(?:part|cd|disc|disk)[s._-]*\d+(?=\.\w+$)", re.IGNORECASE)
 
 # --- Explicit season/episode anchors -----------------------------------
@@ -24,7 +26,7 @@ _MULTIPART_RE = re.compile(r"(?:part|cd|disc|disk)[s._-]*\d+(?=\.\w+$)", re.IGNO
 # PTN does NOT parse by itself). Anything else falls through to the
 # absolute-episode logic below instead of guessing.
 _EXPLICIT_SXXEXX_RE = re.compile(r"(?i)\bs\d{1,2}[._\s-]*e\d{1,3}\b")
-_EXPLICIT_NXNN_RE = re.compile(r"(?i)\b\d{1,2}x\d{2,3}\b")
+_EXPLICIT_NXNN_RE = re.compile(r"(?i)\b\d{1,2}x\d{1,3}\b")
 _EXPLICIT_SEASON_WORD_RE = re.compile(r"(?i)\b(?:season|series)\s*0*\d{1,2}\b")
 
 
@@ -130,13 +132,33 @@ def parse_media_name(name: str) -> dict:
                             g_season_int = None
                         if g_season_int is not None and g_season_int > 0:
                             parsed["season"] = g_season_int
-                    parsed["episode"] = first(g.get("episode"))
+                    g_episode = first(g.get("episode"))
+                    if g_episode is not None:
+                        try:
+                            g_episode_int = int(g_episode)
+                        except (TypeError, ValueError):
+                            g_episode_int = None
+                        if g_episode_int is not None and g_episode_int > 0:
+                            parsed["episode"] = g_episode_int
 
             parsed["quality"] = parsed["quality"] or first(g.get("screen_size"))
         except Exception as e:
             LOGGER.warning(f"GuessIt parsing failed for {name}: {e}")
 
-    if not parsed["quality"] and (m := _RES_GLUED_RE.search(name)):
+    # Recover the episode from an explicit NxN token when GuessIt treats a
+    # single-digit episode as a release-group number (e.g. 4x2).
+    if parsed.get("season") is not None and parsed.get("episode") is None:
+        nxnn_match = _EXPLICIT_NXNN_RE.search(name)
+        if nxnn_match is not None:
+            numbers = nxnn_match.group(0).lower().split("x")
+            try:
+                recovered_episode = int(numbers[1])
+            except (IndexError, TypeError, ValueError):
+                recovered_episode = None
+            if recovered_episode is not None and recovered_episode > 0:
+                parsed["episode"] = recovered_episode
+
+    if not parsed.get("quality") and (m := _RES_GLUED_RE.search(name)):
         parsed["quality"] = m.group(0).lower()
 
     # Normalize season 0 → None (specials folder only, not a real season for routing)
@@ -205,7 +227,6 @@ def is_multipart_video(filename: str) -> bool:
 _SEASON_EP_RE = _EXPLICIT_SXXEXX_RE
 # Resolution with an explicit trailing 'p' (unambiguous quality marker)
 _RES_WITH_P_RE = re.compile(r"(?i)(?<![\w])(?:240|360|480|576|720|1080|1440|2160|4320)p(?![\w])")
-_RES_GLUED_RE = re.compile(r"(?i)(?<!\d)(?:240|360|480|576|720|1080|1440|2160|4320)p(?!\d)")
 # Bare resolution value with NO trailing 'p' (e.g. "One Piece 1223 720.mkv") is
 # ambiguous with an absolute episode number that happens to equal a common
 # resolution (episode 240, 480, 720...). Only treat it as quality when it's the
@@ -258,7 +279,11 @@ def extract_absolute_episode(filename: str, parsed: dict | None = None) -> int |
     ep = parsed.get("episode")
     if isinstance(ep, list):
         return None
-    if ep is not None:
+    # A movie title can contain a number (e.g. "Spy Kids 4") which PTN
+    # mistakes for an episode. If a release year is present, only trust an
+    # explicit E/EP/Episode marker or a trailing absolute-episode token.
+    has_explicit_episode = bool(re.search(r"(?i)(?:^|\s)(?:e|ep|episode)\s*0*\d{1,4}(?:\s|$)", filename or ""))
+    if ep is not None and (not parsed.get("year") or has_explicit_episode):
         try:
             return int(ep)
         except (TypeError, ValueError):
@@ -279,6 +304,12 @@ def extract_absolute_episode(filename: str, parsed: dict | None = None) -> int |
     # Strip years so 2021 is not treated as an episode
     cleaned = _YEAR_RE.sub(" ", cleaned)
     cleaned = re.sub(r"[\s._-]+", " ", cleaned).strip()
+
+    # With a release year, a number embedded in a movie title is not an
+    # absolute episode. Keep only an explicit episode prefix or a trailing
+    # 2-4 digit episode token (e.g. "One Piece - 1172 1080p").
+    if parsed.get("year") and not has_explicit_episode and not _TITLE_ABS_EP_RE.match(cleaned):
+        return None
 
     # Explicit E/EP/Episode prefix wins
     prefixed = re.findall(r"(?i)(?:^|\s)(?:e|ep|episode)\s*0*(\d{1,4})(?:\s|$)", cleaned)
@@ -321,11 +352,14 @@ def clean_anime_search_title(title: str, absolute_ep: int | None = None) -> str:
     t = re.sub(r"[\s._]+", " ", t).strip()
     if absolute_ep is None:
         return t or (title or "").strip()
+    # Remove trailing " - 1172" / " 1172" / " E1172" matching this absolute
     t = re.sub(
         rf"(?i)(?:\s*[-–—]\s*|\s+){_EP_PREFIX}0*{int(absolute_ep)}\s*$",
         "",
         t,
     ).strip()
+    # Generic trailing absolute-looking number (2–4 digits, optional E-prefix)
+    # when no SxxExx
     if not _SEASON_EP_RE.search(t):
         t2 = re.sub(rf"(?i)(?:\s*[-–—]\s*|\s+){_EP_PREFIX}0*\d{{2,4}}\s*$", "", t).strip()
         if t2:
