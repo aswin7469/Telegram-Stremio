@@ -2897,7 +2897,8 @@ class Database:
                 {},
                 {"_id": 0, "stream_id": 1, "client_index": 1, "dc_id": 1,
                  "total_bytes": 1, "duration_sec": 1, "avg_mbps": 1,
-                 "peak_mbps": 1, "status": 1, "logged_at": 1, "title": 1}
+                 "peak_mbps": 1, "status": 1, "logged_at": 1, "title": 1,
+                 "user_name": 1, "token": 1}
             ).sort("logged_at", DESCENDING).limit(limit)
             recent = await recent_cursor.to_list(None)
             for r in recent:

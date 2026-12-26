@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from Backend import __version__
+from Backend import __version__, db
 from Backend.fastapi.themes import get_theme, theme_key
 from Backend.fastapi.routes.api_routes import (
     add_custom_catalog_item_api,
@@ -149,6 +149,7 @@ from Backend.fastapi.routes.bulk_routes import router as bulk_routes_router
 from Backend.fastapi.routes.coverage_routes import router as coverage_routes_router
 from Backend.fastapi.routes.template_routes import (
     admin_access_page,
+    admin_broadcast_page,
     admin_dashboard_page,
     admin_requests_page,
     admin_subscriptions_page,
@@ -480,6 +481,11 @@ async def manage_subscriber(user_id: int, payload: dict, _: bool = Depends(requi
 @app.get("/admin/access", response_class=HTMLResponse)
 async def admin_access(request: Request, _: bool = Depends(require_auth)):
     return await admin_access_page(request, _)
+
+
+@app.get("/admin/broadcast", response_class=HTMLResponse)
+async def admin_broadcast(request: Request, _: bool = Depends(require_auth)):
+    return await admin_broadcast_page(request, _)
 
 @app.get("/api/admin/access/tokens")
 async def get_access_tokens(_: bool = Depends(require_auth)):

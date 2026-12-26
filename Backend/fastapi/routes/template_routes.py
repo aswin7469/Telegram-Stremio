@@ -224,6 +224,13 @@ async def admin_access_page(request: Request, _: bool = Depends(require_auth)):
     return templates.TemplateResponse("access_manage.html", ctx)
 
 
+#----- Broadcast composer and recent stream activity
+async def admin_broadcast_page(request: Request, _: bool = Depends(require_auth)):
+    ctx = _base_context(request)
+    ctx["current_user"] = get_current_user(request)
+    return templates.TemplateResponse("broadcast.html", ctx)
+
+
 #----- Content requests shell (admin)
 async def admin_requests_page(request: Request, _: bool = Depends(require_auth)):
     ctx = _base_context(request)

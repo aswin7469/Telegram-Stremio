@@ -56,8 +56,47 @@ async def message_user(user_id: int, payload: dict, _: bool = Depends(require_au
 async def broadcast(payload: dict, _: bool = Depends(require_auth)):
     global _broadcast
     text = _text(payload)
+    if payload.get("delivery", "bot") != "bot":
+        raise HTTPException(status_code=400, detail="Only bot delivery is currently supported.")
     if _broadcast and not _broadcast.done():
         raise HTTPException(status_code=409, detail="A broadcast is already running.")
-    user_ids = await db.get_registered_user_ids()
+
+    registered = {int(uid) for uid in await db.get_registered_user_ids() if uid}
+    if payload.get("all_users") is True:
+        user_ids = sorted(registered)
+    else:
+        raw_ids = payload.get("user_ids") or []
+        if not isinstance(raw_ids, list):
+            raise HTTPException(status_code=400, detail="user_ids must be a list.")
+        try:
+            requested = {int(uid) for uid in raw_ids if int(uid) > 0}
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid Telegram user ID.")
+        user_ids = sorted(requested & registered)
+        if not user_ids:
+            raise HTTPException(status_code=400, detail="Select at least one registered user.")
+
     _broadcast = asyncio.create_task(_deliver(user_ids, text))
     return {"status": "started", "total": len(user_ids)}
+
+
+@router.get("/api/admin/access/broadcast/streams")
+async def broadcast_stream_activity(_: bool = Depends(require_auth)):
+    analytics = await db.get_stream_analytics(limit=100)
+    token_docs = await db.get_all_api_tokens()
+    token_users = {
+        str(doc.get("token")): {
+            "user_id": doc.get("user_id"),
+            "user_name": doc.get("name") or f"User {doc.get('user_id')}",
+        }
+        for doc in token_docs if doc.get("token")
+    }
+    rows = []
+    for row in analytics.get("recent", []):
+        user = token_users.get(str(row.pop("token", "")), {})
+        rows.append({
+            **row,
+            "user_id": user.get("user_id"),
+            "user_name": row.get("user_name") or user.get("user_name") or "Common",
+        })
+    return {"streams": rows}

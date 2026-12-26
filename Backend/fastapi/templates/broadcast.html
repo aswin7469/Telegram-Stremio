@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Broadcast — Caitlin{% endblock %}
+{% block content %}
+<style>
+.broadcast-field { width:100%; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg); color:var(--text); padding:.7rem .9rem; outline:none; font-size:.9rem; }
+.broadcast-field:focus { border-color:var(--primary); box-shadow:0 0 0 3px var(--ring); }
+.broadcast-field::placeholder { color:var(--text-sec); }
+</style>
+<div class="space-y-6">
+    <header class="page-head">
+        <div>
+            <h1 class="page-title">Broadcast messages</h1>
+            <p class="page-sub">Send a Telegram message through the Caitlin bot to all registered users or a selected group.</p>
+        </div>
+        <a href="/admin/access" class="btn-ghost px-4 py-2 text-sm"><i class="fa-solid fa-arrow-left"></i> Back to tokens</a>
+    </header>
+
+    <section class="glass-panel p-5 space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+            <h2 class="font-semibold">Compose</h2>
+            <span class="text-xs text-text-secondary">Delivery: Telegram bot</span>
+        </div>
+        <textarea id="broadcast-text" class="broadcast-field" rows="5" maxlength="3500" placeholder="Write your message…" style="resize:vertical"></textarea>
+        <div class="flex flex-wrap items-center gap-4">
+            <label class="flex items-center gap-2 text-sm"><input type="radio" name="recipients" value="all" checked onchange="toggleRecipientMode()"> All registered users</label>
+            <label class="flex items-center gap-2 text-sm"><input type="radio" name="recipients" value="selected" onchange="toggleRecipientMode()"> Select users</label>
+            <span id="selected-count" class="text-xs text-text-secondary">All registered users</span>
+        </div>
+        <div id="recipient-picker" class="hidden rounded-xl border border-border p-3 space-y-3">
+            <div class="flex flex-wrap gap-2">
+                <input id="user-search" type="search" class="s-input flex-1 min-w-[12rem]" placeholder="Search users by name or Telegram ID" oninput="renderRecipients()">
+                <button type="button" class="btn-ghost px-3 py-2 text-sm" onclick="selectVisible(true)">Select visible</button>
+                <button type="button" class="btn-ghost px-3 py-2 text-sm" onclick="selectVisible(false)">Clear visible</button>
+            </div>
+            <div id="recipient-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-72 overflow-y-auto">
+                <p class="text-sm text-text-secondary">Loading users…</p>
+            </div>
+        </div>
+        <div class="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-border">
+            <p id="broadcast-status" class="text-sm text-text-secondary" aria-live="polite">Messages are sent sequentially with Telegram flood-wait handling.</p>
+            <button id="send-broadcast" type="button" onclick="sendBroadcast()" class="btn-primary px-5 py-2.5 text-sm"><i class="fa-solid fa-paper-plane"></i> Send message</button>
+        </div>
+    </section>
+
+    <section class="glass-panel p-5 space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+            <div><h2 class="font-semibold">Recent stream activity</h2><p class="text-xs text-text-secondary mt-1">Recent stream messages grouped by user, including common or unlinked activity.</p></div>
+            <select id="stream-user-filter" class="broadcast-field" style="width:auto;min-width:12rem" onchange="renderStreams()"><option value="all">All users and common</option></select>
+        </div>
+        <div id="stream-activity" class="overflow-x-auto">
+            <p class="text-sm text-text-secondary">Loading recent stream activity…</p>
+        </div>
+    </section>
+</div>
+
+<script>
+let broadcastUsers = [];
+let selectedUsers = new Set();
+let recentStreams = [];
+function escBroadcast(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function recipientMode() { return document.querySelector('input[name="recipients"]:checked')?.value || 'all'; }
+function toggleRecipientMode() {
+    document.getElementById('recipient-picker').classList.toggle('hidden', recipientMode() !== 'selected');
+    updateSelectedCount();
+}
+function updateSelectedCount() {
+    const el = document.getElementById('selected-count');
+    el.textContent = recipientMode() === 'all' ? `${broadcastUsers.length} registered users` : `${selectedUsers.size} selected`;
+}
+function renderRecipients() {
+    const q = (document.getElementById('user-search').value || '').toLowerCase().trim();
+    const visible = broadcastUsers.filter(u => `${u.user_name || ''} ${u.user_id}`.toLowerCase().includes(q));
+    const list = document.getElementById('recipient-list');
+    list.innerHTML = visible.length ? visible.map(u => `<label class="flex items-center gap-2 rounded-lg border border-border p-2 text-sm min-w-0"><input type="checkbox" value="${u.user_id}" ${selectedUsers.has(Number(u.user_id)) ? 'checked' : ''} onchange="toggleUser(${Number(u.user_id)}, this.checked)"><span class="min-w-0"><span class="block truncate">${escBroadcast(u.user_name || 'Telegram user')}</span><span class="block text-xs text-text-secondary">${escBroadcast(u.user_id)}</span></span></label>`).join('') : '<p class="text-sm text-text-secondary">No users match.</p>';
+    updateSelectedCount();
+}
+function toggleUser(id, checked) { checked ? selectedUsers.add(Number(id)) : selectedUsers.delete(Number(id)); updateSelectedCount(); }
+function selectVisible(checked) {
+    const q = (document.getElementById('user-search').value || '').toLowerCase().trim();
+    broadcastUsers.filter(u => `${u.user_name || ''} ${u.user_id}`.toLowerCase().includes(q)).forEach(u => checked ? selectedUsers.add(Number(u.user_id)) : selectedUsers.delete(Number(u.user_id)));
+    renderRecipients();
+}
+async function loadRecipients() {
+    const res = await fetch('/api/admin/access/tokens', {cache:'no-store'});
+    if (!res.ok) throw new Error('Could not load registered users.');
+    const data = await res.json();
+    const byId = new Map();
+    (data.tokens || []).forEach(t => { if (t.user_id) byId.set(Number(t.user_id), {user_id:Number(t.user_id), user_name:t.user_name || t.name || `User ${t.user_id}`}); });
+    broadcastUsers = [...byId.values()].sort((a,b) => String(a.user_name).localeCompare(String(b.user_name)));
+    renderRecipients();
+}
+async function loadStreams() {
+    const res = await fetch('/api/admin/access/broadcast/streams', {cache:'no-store'});
+    if (!res.ok) throw new Error('Could not load stream activity.');
+    recentStreams = (await res.json()).streams || [];
+    const filter = document.getElementById('stream-user-filter');
+    const users = new Map();
+    recentStreams.forEach(s => { const key = s.user_id ? String(s.user_id) : 'common'; users.set(key, s.user_name || 'Common'); });
+    filter.innerHTML = '<option value="all">All users and common</option>' + [...users].map(([id,name]) => `<option value="${escBroadcast(id)}">${escBroadcast(name)}</option>`).join('');
+    renderStreams();
+}
+function renderStreams() {
+    const filter = document.getElementById('stream-user-filter').value;
+    const rows = recentStreams.filter(s => filter === 'all' || (filter === 'common' ? !s.user_id : String(s.user_id) === filter));
+    const box = document.getElementById('stream-activity');
+    box.innerHTML = rows.length ? `<table class="w-full text-sm min-w-[38rem]"><thead><tr class="text-left text-xs text-text-secondary border-b border-border"><th class="py-2 pr-4">User</th><th class="py-2 pr-4">Stream</th><th class="py-2 pr-4">Status</th><th class="py-2">Date</th></tr></thead><tbody>${rows.map(s => `<tr class="border-b border-border last:border-0"><td class="py-3 pr-4">${escBroadcast(s.user_name || 'Common')}${s.user_id ? `<span class="block text-xs text-text-secondary">${escBroadcast(s.user_id)}</span>` : ''}</td><td class="py-3 pr-4">${escBroadcast(s.title || 'Untitled stream')}</td><td class="py-3 pr-4">${escBroadcast(s.status || '—')}</td><td class="py-3">${s.logged_at ? escBroadcast(new Date(s.logged_at).toLocaleString()) : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="text-sm text-text-secondary py-4">No recent stream activity for this selection.</p>';
+}
+async function sendBroadcast() {
+    const text = document.getElementById('broadcast-text').value.trim();
+    const all = recipientMode() === 'all';
+    if (!text) return alert('Enter a message first.');
+    if (!all && !selectedUsers.size) return alert('Select at least one recipient.');
+    const count = all ? broadcastUsers.length : selectedUsers.size;
+    if (!confirm(`Send this message through the Caitlin bot to ${all ? 'all' : count} selected registered user(s)?`)) return;
+    const button = document.getElementById('send-broadcast');
+    const status = document.getElementById('broadcast-status');
+    button.disabled = true; status.textContent = 'Starting broadcast…';
+    try {
+        const res = await fetch('/api/admin/access/broadcast/message', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,delivery:'bot',all_users:all,user_ids:all ? [] : [...selectedUsers]})});
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not start broadcast.');
+        status.textContent = `Broadcast started for ${data.total} user(s). Delivery continues in the background.`;
+        document.getElementById('broadcast-text').value = '';
+    } catch (e) { status.textContent = e.message; }
+    finally { button.disabled = false; }
+}
+Promise.all([loadRecipients(), loadStreams()]).catch(e => { document.getElementById('broadcast-status').textContent = e.message; });
+</script>
+{% endblock %}
