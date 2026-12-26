@@ -54,6 +54,53 @@ def _donation():
     text = "Enjoying Telegram Stremio?\nTap to support the developer"
     return {"name": "❤️ Support", "title": text, "description": text, "externalUrl": "https://donate.weebzonex.workers.dev"}
 
+async def _broadcast_stream_cards(token: str, token_data: dict) -> list[dict]:
+    """Return active common and recipient-specific admin messages as Nuvio stream cards."""
+    try:
+        user_id = token_data.get("user_id")
+        clauses = [{"scope": "common"}]
+        if user_id is not None:
+            clauses.append({"scope": "user", "user_id": int(user_id)})
+        cursor = db.dbs["tracking"]["broadcast_stream_messages"].find({
+            "active": {"$ne": False}, "$or": clauses,
+        }).sort("created_at", -1).limit(5)
+        cards = []
+        async for doc in cursor:
+            message_id = str(doc.get("_id") or "")
+            if not message_id:
+                continue
+            cards.append({
+                "name": "📢 Message from admin",
+                "title": str(doc.get("text") or "")[:3500],
+                "externalUrl": f"{SettingsManager.current().base_url}/stremio/{token}/broadcast-message/{quote(message_id, safe='')}",
+                "behaviorHints": {"notWebReady": True},
+            })
+        return cards
+    except Exception as exc:
+        LOGGER.warning("[Broadcast] Could not load stream-listing messages: %s", exc)
+        return []
+
+
+@router.get("/{token}/broadcast-message/{message_id}")
+async def open_broadcast_stream_message(
+    token: str, message_id: str, token_data: dict = Depends(verify_token)
+):
+    from html import escape
+    doc = await db.dbs["tracking"]["broadcast_stream_messages"].find_one({"_id": message_id, "active": {"$ne": False}})
+    if not doc:
+        return HTMLResponse("<h2>This message is no longer available.</h2>", status_code=404)
+    uid = token_data.get("user_id")
+    if doc.get("scope") != "common" and (uid is None or int(uid) != int(doc.get("user_id", -1))):
+        return HTMLResponse("<h2>This message is not available for this account.</h2>", status_code=403)
+    body = escape(str(doc.get("text") or "")).replace("\n", "<br>")
+    return HTMLResponse(
+        '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="light dark"><title>Admin message</title>'
+        '<body style="font-family:system-ui;max-width:48rem;margin:3rem auto;padding:0 1rem">'
+        '<h2>📢 Message from admin</h2><p style="white-space:normal;line-height:1.6">' + body + '</p></body>'
+    )
+
+
 async def _external_meta_for_id(id: str, parsed: dict, media_type: str) -> Optional[dict]:
     """Resolve basic metadata from TMDB or Cinemeta when an item is not in the database.
     This prevents Stremio/Nuvio from crashing with 'Could not load details' on un-cached items."""
@@ -2167,6 +2214,7 @@ async def get_streams(
     )
 
     streams = []
+    broadcast_cards = await _broadcast_stream_cards(token, token_data)
 
     is_combined = season_num == COMBINED_SEASON and episode_num is not None and episode_num >= COMBINED_EPISODE_BASE
 
@@ -2270,7 +2318,7 @@ async def get_streams(
                 prompt = await stream_request_prompt(token, id, media_type)
             except Exception as e:
                 LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
-        return {"streams": [prompt, _donation()] if prompt else [_donation()]}
+        return {"streams": ([prompt] if prompt else []) + broadcast_cards + [_donation()]}
 
     ascending = config.get("quality_sort") == "asc"
     if is_combined:
@@ -2291,6 +2339,7 @@ async def get_streams(
         if name_count[s["name"]] > 1 and SettingsManager.current().stream_formatter == "default":
             seen[s["name"]] = seen.get(s["name"], 0) + 1
             s["name"] = f"{s['name']} ({seen[s['name']]})"
+    streams.extend(broadcast_cards)
     streams.append(_donation())
     return {"streams": streams}
 

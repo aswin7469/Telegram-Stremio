@@ -1,4 +1,6 @@
 import asyncio
+import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pyrogram import enums
@@ -56,8 +58,9 @@ async def message_user(user_id: int, payload: dict, _: bool = Depends(require_au
 async def broadcast(payload: dict, _: bool = Depends(require_auth)):
     global _broadcast
     text = _text(payload)
-    if payload.get("delivery", "bot") != "bot":
-        raise HTTPException(status_code=400, detail="Only bot delivery is currently supported.")
+    delivery = str(payload.get("delivery") or "bot").lower()
+    if delivery not in {"bot", "stream"}:
+        raise HTTPException(status_code=400, detail="Delivery must be 'bot' or 'stream'.")
     if _broadcast and not _broadcast.done():
         raise HTTPException(status_code=409, detail="A broadcast is already running.")
 
@@ -75,6 +78,27 @@ async def broadcast(payload: dict, _: bool = Depends(require_auth)):
         user_ids = sorted(requested & registered)
         if not user_ids:
             raise HTTPException(status_code=400, detail="Select at least one registered user.")
+
+    if delivery == "stream":
+        # "All registered users" is represented by one common listing;
+        # an explicit selection creates one private listing per recipient.
+        collection = db.dbs["tracking"]["broadcast_stream_messages"]
+        message_id = uuid.uuid4().hex
+        now = datetime.now(timezone.utc)
+        if payload.get("all_users") is True:
+            await collection.insert_one({
+                "_id": message_id, "scope": "common", "user_id": None,
+                "text": text, "created_at": now, "active": True,
+            })
+            return {"status": "sent", "delivery": "stream", "scope": "common", "total": len(registered)}
+        docs = [{
+            "_id": uuid.uuid4().hex,
+            "scope": "user", "user_id": int(uid), "text": text,
+            "created_at": now, "active": True,
+        } for uid in user_ids]
+        if docs:
+            await collection.insert_many(docs)
+        return {"status": "sent", "delivery": "stream", "scope": "user", "total": len(user_ids)}
 
     _broadcast = asyncio.create_task(_deliver(user_ids, text))
     return {"status": "started", "total": len(user_ids)}

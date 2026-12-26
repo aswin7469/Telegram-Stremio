@@ -10,7 +10,7 @@
     <header class="page-head">
         <div>
             <h1 class="page-title">Broadcast messages</h1>
-            <p class="page-sub">Send a Telegram message through the Caitlin bot to all registered users or a selected group.</p>
+            <p class="page-sub">Send a Telegram bot message or publish a Nuvio stream-listing card to all users or selected accounts.</p>
         </div>
         <a href="/admin/access" class="btn-ghost px-4 py-2 text-sm"><i class="fa-solid fa-arrow-left"></i> Back to tokens</a>
     </header>
@@ -18,7 +18,12 @@
     <section class="glass-panel p-5 space-y-4">
         <div class="flex items-center justify-between gap-3 flex-wrap">
             <h2 class="font-semibold">Compose</h2>
-            <span class="text-xs text-text-secondary">Delivery: Telegram bot</span>
+            <label class="text-sm flex items-center gap-2">Delivery
+                <select id="delivery-mode" class="broadcast-field" style="width:auto;min-width:12rem" onchange="updateDeliveryHelp()">
+                    <option value="bot">Telegram bot</option>
+                    <option value="stream">Nuvio stream listing</option>
+                </select>
+            </label>
         </div>
         <textarea id="broadcast-text" class="broadcast-field" rows="5" maxlength="3500" placeholder="Write your message…" style="resize:vertical"></textarea>
         <div class="flex flex-wrap items-center gap-4">
@@ -37,7 +42,7 @@
             </div>
         </div>
         <div class="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-border">
-            <p id="broadcast-status" class="text-sm text-text-secondary" aria-live="polite">Messages are sent sequentially with Telegram flood-wait handling.</p>
+            <p id="broadcast-status" class="text-sm text-text-secondary" aria-live="polite">Telegram messages are sent sequentially with flood-wait handling.</p>
             <button id="send-broadcast" type="button" onclick="sendBroadcast()" class="btn-primary px-5 py-2.5 text-sm"><i class="fa-solid fa-paper-plane"></i> Send message</button>
         </div>
     </section>
@@ -51,6 +56,8 @@
             <p class="text-sm text-text-secondary">Loading recent stream activity…</p>
         </div>
     </section>
+
+
 </div>
 
 <script>
@@ -107,21 +114,31 @@ function renderStreams() {
     const box = document.getElementById('stream-activity');
     box.innerHTML = rows.length ? `<table class="w-full text-sm min-w-[38rem]"><thead><tr class="text-left text-xs text-text-secondary border-b border-border"><th class="py-2 pr-4">User</th><th class="py-2 pr-4">Stream</th><th class="py-2 pr-4">Status</th><th class="py-2">Date</th></tr></thead><tbody>${rows.map(s => `<tr class="border-b border-border last:border-0"><td class="py-3 pr-4">${escBroadcast(s.user_name || 'Common')}${s.user_id ? `<span class="block text-xs text-text-secondary">${escBroadcast(s.user_id)}</span>` : ''}</td><td class="py-3 pr-4">${escBroadcast(s.title || 'Untitled stream')}</td><td class="py-3 pr-4">${escBroadcast(s.status || '—')}</td><td class="py-3">${s.logged_at ? escBroadcast(new Date(s.logged_at).toLocaleString()) : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="text-sm text-text-secondary py-4">No recent stream activity for this selection.</p>';
 }
+function updateDeliveryHelp() {
+    const delivery = document.getElementById('delivery-mode').value;
+    document.getElementById('broadcast-status').textContent = delivery === 'stream'
+        ? (recipientMode() === 'all' ? 'A common Nuvio card will appear in linked users’ stream results.' : 'A private Nuvio card will appear only in each selected user’s stream results.')
+        : 'Telegram messages are sent sequentially with flood-wait handling.';
+}
 async function sendBroadcast() {
     const text = document.getElementById('broadcast-text').value.trim();
     const all = recipientMode() === 'all';
     if (!text) return alert('Enter a message first.');
     if (!all && !selectedUsers.size) return alert('Select at least one recipient.');
     const count = all ? broadcastUsers.length : selectedUsers.size;
-    if (!confirm(`Send this message through the Caitlin bot to ${all ? 'all' : count} selected registered user(s)?`)) return;
+    const delivery = document.getElementById('delivery-mode').value;
+    const audience = all ? 'all registered users' : `${count} selected registered user(s)`;
+    if (!confirm(`Send this as ${delivery === 'stream' ? 'a Nuvio stream listing to' : 'a Telegram bot message to'} ${audience}?`)) return;
     const button = document.getElementById('send-broadcast');
     const status = document.getElementById('broadcast-status');
-    button.disabled = true; status.textContent = 'Starting broadcast…';
+    button.disabled = true; status.textContent = delivery === 'stream' ? 'Publishing Nuvio stream listing…' : 'Starting Telegram broadcast…';
     try {
-        const res = await fetch('/api/admin/access/broadcast/message', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,delivery:'bot',all_users:all,user_ids:all ? [] : [...selectedUsers]})});
+        const res = await fetch('/api/admin/access/broadcast/message', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,delivery,all_users:all,user_ids:all ? [] : [...selectedUsers]})});
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Could not start broadcast.');
-        status.textContent = `Broadcast started for ${data.total} user(s). Delivery continues in the background.`;
+        status.textContent = delivery === 'stream'
+            ? `Published ${data.scope === 'common' ? 'a common' : 'private'} Nuvio listing for ${data.total} user(s).`
+            : `Broadcast started for ${data.total} user(s). Delivery continues in the background.`;
         document.getElementById('broadcast-text').value = '';
     } catch (e) { status.textContent = e.message; }
     finally { button.disabled = false; }
