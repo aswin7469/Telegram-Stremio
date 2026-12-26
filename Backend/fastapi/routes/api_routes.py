@@ -33,6 +33,8 @@ from Backend.helper.auto_catalog import (
 )
 from Backend.helper.backup import export_config, import_config
 from Backend.helper import media_export
+from Backend.helper.database import convert_objectid_to_str
+from Backend.helper.media_sort import clear_sort_cache, sorted_page
 from Backend.helper.custom_dl import _speed_test_single_client, get_streamer, run_speed_test
 from Backend.helper.encrypt import decode_string, encode_string
 from Backend.helper.health import run_health_checks
@@ -164,13 +166,15 @@ _LIST_PROJECTION = {k: 0 for k in (
 
 #----- Media management
 async def list_media_api(
-    media_type: str = Query("movie", regex="^(movie|tv)$"),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(24, ge=1, le=100),
-    search: str = Query("", max_length=100),
-    custom: bool = Query(False),
-    review: bool = Query(False),
+    media_type: str = "movie",
+    page: int = 1,
+    page_size: int = 24,
+    search: str = "",
+    custom: bool = False,
+    review: bool = False,
+    sort_by: str = "modified",
 ):
+    # Plain defaults on purpose: a Query() default reaches direct callers as an object.
     try:
         key = "movies" if media_type == "movie" else "tv_shows"
         #----- Custom (manually added) titles carry a negative synthetic tmdb_id
@@ -179,23 +183,30 @@ async def list_media_api(
         if review:
             extra_filter["needs_review"] = {"$exists": True, "$ne": None}
         extra_filter = extra_filter or None
-        if search:
-            result = await db.search_documents(search, page, page_size, extra_filter=extra_filter, media_type=media_type)
-            total = result["total_count"]
+
+        if not search and sort_by == "modified":
+            #----- Default view: live, served by the updated_on index
+            fetch = db.sort_movies if media_type == "movie" else db.sort_tv_shows
+            resp = await fetch([], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+        else:
+            query = extra_filter
+            if search:
+                tv_match, movie_match = db.search_matches(search, extra_filter)
+                query = movie_match if media_type == "movie" else tv_match
+            docs, total = await sorted_page(
+                db, media_type, sort_by, page, page_size, query=query,
+                projection=_LIST_PROJECTION, searching=bool(search),
+            )
             resp = {
                 "total_count": total,
                 "current_page": page,
                 "total_pages": (total + page_size - 1) // page_size,
-                key: result["results"],
+                key: [convert_objectid_to_str(doc) for doc in docs],
             }
-        else:
-            if media_type == "movie":
-                resp = await db.sort_movies([], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
-            else:
-                resp = await db.sort_tv_shows([], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
         _resolve_covers(resp.get(key))
         return resp
     except Exception as e:
+        LOGGER.exception("[MediaManagement] Failed to list %s (page=%s, sort=%s)", media_type, page, sort_by)
         raise HTTPException(status_code=500, detail=str(e))
 
 async def delete_media_api(
@@ -208,6 +219,7 @@ async def delete_media_api(
         media_type_formatted = "Movie" if media_type == "movie" else "Series"
         result = await db.delete_document(media_type_formatted, tmdb_id, db_index)
         if result:
+            clear_sort_cache()
             # Remove matching announcement post from the announcement channel
             delete_announcement_async(media_type, tmdb_id)
             return {"message": "Media deleted successfully"}

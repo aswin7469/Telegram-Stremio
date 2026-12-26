@@ -371,9 +371,10 @@ async def list_media(
     search: str = Query("", max_length=100),
     custom: bool = Query(False),
     review: bool = Query(False),
+    sort_by: str = Query("modified", regex="^(modified|added|size)$"),
     _: bool = Depends(require_auth)
 ):
-    return await list_media_api(media_type, page, page_size, search, custom, review)
+    return await list_media_api(media_type, page, page_size, search, custom, review, sort_by)
 
 @app.delete("/api/media/delete")
 async def delete_media(tmdb_id: int, db_index: int, media_type: str, _: bool = Depends(require_auth)):
