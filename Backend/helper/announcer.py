@@ -1,3 +1,6 @@
+from io import BytesIO
+
+import httpx
 from asyncio import create_task
 from datetime import datetime
 
@@ -5,6 +8,7 @@ from pyrogram.enums import ParseMode
 from pyrogram.errors import FloodWait, MessageDeleteForbidden, MessageIdInvalid
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from Backend.helper.poster_provider import _poster_url
 from Backend.helper.low_quality import detect_low_quality
 from Backend import db
 from Backend.helper.settings_manager import SettingsManager
@@ -78,7 +82,7 @@ def _build_caption(info: dict) -> str:
     return "\n".join(lines)
 
 
-def _build_markup(info: dict):
+def _build_markup(info: dict, include_addon: bool = True):
     rows = []
     base = SettingsManager.current().base_url
     imdb_id = str(info.get("imdb_id") or "").strip()
@@ -92,6 +96,21 @@ def _build_markup(info: dict):
     if bot_url and bot_url != "https://t.me/":
         rows.append([InlineKeyboardButton("🤖 Get Addon", url=bot_url)])
     return InlineKeyboardMarkup(rows) if rows else None
+
+
+async def announcement_image_url(info: dict, audience: str = "announcement") -> str:
+    fallback = info.get("backdrop") or info.get("poster")
+    return _poster_url(info.get("imdb_id"), fallback, tmdb_id=info.get("tmdb_id"),
+                       media_type=info.get("media_type", "movie"))
+
+
+async def announcement_photo(url: str) -> BytesIO:
+    async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+    photo = BytesIO(response.content)
+    photo.name = "poster.jpg"
+    return photo
 
 
 async def _announce(info: dict) -> None:

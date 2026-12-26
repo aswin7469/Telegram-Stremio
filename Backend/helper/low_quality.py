@@ -52,6 +52,30 @@ def detect_low_quality(*names) -> Optional[str]:
     return None
 
 
+_DIGITAL_SOURCE = re.compile(
+    _TOKEN.format(r"webrip|web[ ._\-]?dl|amzn|bluray|blu[ ._\-]?ray|hdrip|web"), re.I
+)
+
+
+def release_flags(quality, title: str = "") -> tuple[bool, bool]:
+    """Return (theatrical_release, digital_release) using the shared release detector.
+
+    This preserves the old display contract while making CAM/TS/TC classification
+    share the same patterns as the ingestion gate and Skipped Files workflow.
+    Screener (SCR) remains a low-quality ingestion label, not a theatrical CAM tag.
+    """
+    name = str(quality.get("name") or "") if isinstance(quality, dict) else str(quality or "")
+    tokens = re.findall(r"\w+", str(title or ""))
+    if tokens:
+        prefix = r"^[\W_]*" + r"[\W_]+".join(re.escape(token) for token in tokens) + r"(?=$|[\W_])"
+        name = re.sub(prefix, "", name, count=1, flags=re.I)
+
+    label = detect_low_quality(name)
+    theatrical = label in {"CAM", "TS", "TC"}
+    digital = bool(_DIGITAL_SOURCE.search(_strip_extensions(name))) and not theatrical
+    return theatrical, digital
+
+
 #----- Ingestion gate: True when the upload is CAM/TS-class and must not be indexed (per settings).
 #----- Routes it to the skip channel and optionally tells the owner; never raises.
 async def block_low_quality_upload(client, message, source: str = "Receiver") -> bool:

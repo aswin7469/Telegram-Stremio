@@ -141,6 +141,7 @@ from Backend.fastapi.routes.stream_routes import router as stream_router
 from Backend.fastapi.routes.cf_routes import router as cf_router
 from Backend.fastapi.routes.stremio_routes import router as stremio_router
 from Backend.fastapi.routes.webdav_routes import router as webdav_router
+from Backend.fastapi.routes.library_routes import router as library_routes_router
 from Backend.fastapi.routes.posterplus_routes import router as posterplus_routes_router
 from Backend.fastapi.routes.message_routes import router as message_routes_router
 from Backend.fastapi.routes.manual_batch_routes import router as manual_batch_routes_router
@@ -203,6 +204,7 @@ app.include_router(stream_router)
 app.include_router(cf_router)
 app.include_router(stremio_router)
 app.include_router(webdav_router)
+app.include_router(library_routes_router)
 app.include_router(posterplus_routes_router)
 app.include_router(message_routes_router)
 app.include_router(manual_batch_routes_router)

@@ -202,3 +202,9 @@ async def collect_stats(db, refresh=False):
         "auth_channels": len(SettingsManager.current().auth_channels),
         "manual_channels": len(SettingsManager.current().manual_channels),
     }
+
+
+def format_media_size(total_bytes, unknown):
+    # Decimal terabytes, consistently across dashboard, settings, and /stats.
+    label = f"{total_bytes / 1_000_000_000_000:.2f} TB"
+    return label
