@@ -17,6 +17,18 @@
     <div id="setup-card" class="empty:hidden"></div>
 
     <section>
+        <div class="flex items-center justify-between gap-3 mb-2.5 px-1">
+            <h2 class="label-caps">System status</h2>
+            <button type="button" onclick="loadDashboardStats(true)" class="text-sm text-text-secondary hover:text-text transition"><i class="fa-solid fa-rotate mr-1"></i>Refresh</button>
+        </div>
+        <div class="glass-panel p-5">
+            <div id="dashboard-stats-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                <p class="col-span-full text-sm text-text-secondary">System status has not loaded yet.</p>
+            </div>
+        </div>
+    </section>
+
+    <section>
         <h2 class="label-caps mb-2.5 px-1">Server</h2>
         <div class="glass-panel p-5">
             <div class="flex items-center gap-3 pb-4 mb-4 border-b border-border">
@@ -359,6 +371,39 @@
         } catch (e) {}
     }
 
+    function renderDashboardStats(stats) {
+        const grid = document.getElementById('dashboard-stats-grid');
+        if (!grid) return;
+        const ram = stats.ram || {};
+        const ramText = ram.free_bytes != null && ram.total_bytes != null
+            ? `${(ram.free_bytes / 1073741824).toFixed(2)}/${(ram.total_bytes / 1073741824).toFixed(2)} GB Free` : 'Unavailable';
+        const items = [
+            ['Version', `v${stats.version || '—'}`], ['Uptime', stats.uptime || '—'],
+            ['RAM', ramText], ['Swap', stats.swap?.display || 'Unavailable'],
+            ['Storage', stats.storage?.display || 'Unavailable'], ['Movies', Number(stats.movies || 0).toLocaleString()],
+            ['TV shows', Number(stats.tv_shows || 0).toLocaleString()], ['Episodes', Number(stats.episodes || 0).toLocaleString()],
+            ['Files', Number(stats.files || 0).toLocaleString()], ['Total titles', Number(stats.titles || 0).toLocaleString()],
+            ['DB channels', (Number(stats.auth_channels || 0) + Number(stats.manual_channels || 0)).toLocaleString()],
+            ['Telegram file size', stats.media_size || 'Unavailable'], ['DB size', stats.db_size || 'Unavailable'],
+            ['Live streams', Number(stats.live_streams || 0).toLocaleString()], ['Active users', Number(stats.active_users || 0).toLocaleString()],
+        ];
+        if (Number(stats.unknown_size_files || 0) > 0) items.push(['Unknown files', Number(stats.unknown_size_files).toLocaleString()]);
+        grid.innerHTML = items.map(([label, value]) => `<div class="min-w-0"><p class="text-lg font-semibold tabular break-words">${escapeHtml(value)}</p><p class="text-xs text-text-secondary">${escapeHtml(label)}</p></div>`).join('');
+    }
+
+    async function loadDashboardStats(refresh = false) {
+        const grid = document.getElementById('dashboard-stats-grid');
+        if (!grid) return;
+        try {
+            const response = await fetch(`/api/admin/dashboard-stats${refresh ? '?refresh=true' : ''}`, { cache: 'no-store' });
+            if (!response.ok) throw new Error('Unable to load system stats');
+            renderDashboardStats(await response.json());
+        } catch (error) {
+            console.error('Dashboard stats failed:', error);
+            grid.innerHTML = '<p class="col-span-full text-sm text-text-secondary">System status is unavailable. Use Refresh to try again.</p>';
+        }
+    }
+
     async function loadStreamStats() {
         const activeContainer = document.getElementById('active-streams-container');
         const liveCount = document.getElementById('live-stream-count');
@@ -433,6 +478,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         loadStreamStats();
+        loadDashboardStats();
         loadSetupStatus();
         loadRecent();
         setInterval(loadStreamStats, 30000);

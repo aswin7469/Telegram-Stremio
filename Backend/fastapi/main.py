@@ -411,6 +411,13 @@ async def revoke_token(token: str, _: bool = Depends(require_auth)):
 async def get_system_stats(_: bool = Depends(require_auth)):
     return await get_system_stats_api()
 
+
+@app.get("/api/admin/dashboard-stats")
+async def admin_dashboard_stats(refresh: bool = Query(False), _: bool = Depends(require_auth)):
+    """Return the same complete snapshot rendered by the Telegram /stats command."""
+    from Backend.helper.stats_display import collect_stats
+    return await collect_stats(db, refresh=refresh)
+
 @app.get("/api/admin/system-stats")
 async def admin_system_stats(_: bool = Depends(require_auth)):
     return await get_admin_stats_api()
