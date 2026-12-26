@@ -15,7 +15,7 @@ _DEFAULTS: Dict[str, Any] = {
     "replace_mode": True,
     "allow_multipart_video": False,
     "advanced_file_filtering": False,
-    "allow_unknown_resolution": False,
+    "allow_unknown_resolution": True,
     "ingestion_resolutions": ["360p", "480p", "720p", "1080p", "1440p", "2160p", "other"],
     "duplicate_protection": False,
     "hide_catalog": False,
@@ -126,7 +126,7 @@ class Settings:
 
     @property
     def allow_unknown_resolution(self) -> bool:
-        return bool(self._d.get("allow_unknown_resolution", False))
+        return bool(self._d.get("allow_unknown_resolution", True))
 
     @property
     def ingestion_resolutions(self) -> List[str]:
