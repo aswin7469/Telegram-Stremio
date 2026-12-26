@@ -1724,7 +1724,12 @@ class Database:
                 #----- The incoming file adds nothing over a richer stored one: keep the stored one
                 if any(not q.get("group_key") and sig != new_sig and is_redundant(new_sig, sig) for q, sig in old):
                     if status is not None:
-                        status["duplicate_skipped"] = True
+                        status["advanced_filter_skipped"] = True
+                        status["duplicate_of"] = next(
+                            (q.get("name") for q, sig in old
+                             if not q.get("group_key") and sig != new_sig and is_redundant(new_sig, sig)),
+                            None,
+                        )
                     return existing_qualities
                 #----- Replace only the copies the new file fully covers
                 stale = [q for q, sig in old if is_redundant(sig, new_sig)]
@@ -1753,8 +1758,8 @@ class Database:
                     quality_to_update.get("name"), target_quality, redundant.get("name"),
                 )
                 if status is not None:
-                    status["duplicate_skipped"] = True
-                    status["duplicate_of"] = redundant.get("id")
+                    status["advanced_filter_skipped"] = True
+                    status["duplicate_of"] = redundant.get("name")
                 return existing_qualities
 
         #----- REPLACE_MODE off: skip exact duplicates when protection is on, else stack.

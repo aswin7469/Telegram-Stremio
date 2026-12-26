@@ -58,7 +58,8 @@ async def _post_reason(client, skip_chat, copied, text: str) -> None:
 
 
 #----- Copy a skipped file to the skip channel (with the reason as a reply) and record it for the admin page
-async def route_to_skip_channel(client: Client, message: Message, reason: dict | None = None, source: str = "Receiver") -> None:
+async def route_to_skip_channel(client: Client, message: Message, reason: dict | None = None,
+                                source: str = "Receiver", delete_original: bool = True) -> None:
     reason = make_reason((reason or {}).get("code"), (reason or {}).get("detail", ""))
     settings = SettingsManager.current()
     skip = settings.skip_channel
@@ -84,8 +85,10 @@ async def route_to_skip_channel(client: Client, message: Message, reason: dict |
 
     from Backend.helper.skipped_files import record_skipped_message
     await record_skipped_message(message, reason, source=source, copy=copied)
+    if source == "Advanced File Filtering" and not skip:
+        LOGGER.warning("[AdvancedFilter] No skip channel is configured; retained message %s in source channel.", message.id)
 
-    if copied_ok and settings.delete_on_metadata_fail:
+    if copied_ok and delete_original and settings.delete_on_metadata_fail:
         try:
             from Backend.helper.task_manager import delete_message
             await delete_message(message.chat.id, message.id)

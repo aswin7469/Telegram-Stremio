@@ -83,7 +83,10 @@ async def process_file():
         item = await file_queue.get()
         #----- One bad file must never kill the single ingestion worker
         try:
-            await _process_one(*item)
+            if len(item) >= 8:
+                await _process_one(*item[:7], status=item[7])
+            else:
+                await _process_one(*item)
         except Exception:
             LOGGER.exception(f"Ingestion failed for queued file (channel={item[1]}, msg={item[2]}); continuing.")
         finally:
@@ -113,6 +116,24 @@ async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, st
         await record_message_progress(channel, msg_id)
         return None
 
+    if insert_status.get("advanced_filter_skipped"):
+        reason = make_reason(
+            "advanced_filter",
+            f"Same codec, cuts and tags as existing file: {insert_status.get('duplicate_of') or 'an indexed variant'}",
+        )
+        LOGGER.info(
+            "Advanced file filtering: retaining message %s in skip channel instead of deleting it.",
+            msg_id,
+        )
+        if stamp is not None:
+            await route_to_skip_channel(
+                getattr(stamp, "_client", None), stamp, reason=reason,
+                source="Advanced File Filtering", delete_original=False,
+            )
+        from Backend.helper.channel_ingestion import record_message_progress
+        await record_message_progress(channel, msg_id)
+        return updated_id
+
     if insert_status.get("duplicate_skipped"):
         LOGGER.info(f"Duplicate protection: deleting duplicate message {msg_id} from channel {channel}.")
         create_task(delete_message(int(f"-100{channel}"), msg_id))
@@ -122,7 +143,7 @@ async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, st
 
     from Backend.helper.channel_ingestion import record_message_progress
     await record_message_progress(channel, msg_id)
-    if stamp:
+    if stamp and insert_status.get("stamp_caption", True):
         create_task(stamp_caption_with_id(stamp, metadata_info))
     start_single_media_catalog_sync(
         db,
@@ -306,14 +327,21 @@ async def reingest_message(client: Client, message: Message, override_id: str | 
     if prepared is None:
         return {"ok": False, "reason": skip_info or make_reason("no_match")}
 
-    stamp = message if override_id or has_raw_ref(message.caption) else None
+    stamp = message
     metadata_info = prepared[0]
     #----- ``out`` lets a caller see the matched title and whether it was a duplicate
     status = None
     if out is not None:
         out["metadata"], status = metadata_info, out.setdefault("status", {})
+    if status is not None:
+        status["stamp_caption"] = bool(override_id or has_raw_ref(message.caption))
     if not await _process_one(*prepared, stamp, record_failure=False, status=status):
         return {"ok": False, "reason": make_reason("insert_failed", metadata_info.get("title") or "")}
+    if status and status.get("advanced_filter_skipped"):
+        return {"ok": False, "reason": make_reason(
+            "advanced_filter",
+            f"Same codec, cuts and tags as existing file: {status.get('duplicate_of') or 'an indexed variant'}",
+        )}
     return {"ok": True, "title": metadata_info.get("title") or "", "media_type": metadata_info.get("media_type") or ""}
 
 
@@ -367,8 +395,8 @@ async def file_receive_handler(client: Client, message: Message):
             await record_message_progress(message.chat.id, message.id)
             return
 
-        stamp = message if is_real_session or has_raw_ref(message.caption) else None
-        await file_queue.put((*prepared, stamp))
+        status = {"stamp_caption": bool(is_real_session or has_raw_ref(message.caption))}
+        await file_queue.put((*prepared, message, status))
     except FloodWait as e:
         LOGGER.info(f"Sleeping for {str(e.value)}s")
         await asleep(e.value)

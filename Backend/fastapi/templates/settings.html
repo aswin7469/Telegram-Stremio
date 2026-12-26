@@ -214,7 +214,7 @@
             <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="advanced_file_filtering" {% if settings.advanced_file_filtering %}checked{% endif %}>
                 <span class="toggle-track"></span>
-                <span class="toggle-label">Advanced file filtering<br><small>With Replace Mode on, keep different cuts, sources, codecs, HDR and audio at one resolution.</small></span>
+                <span class="toggle-label">Advanced file filtering<br><small>Filter out media with same codec, cuts and tags. Matching files are copied to the Skip Channel with a reason and are never deleted by this filter.</small></span>
             </label>
             <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="hide_catalog" {% if settings.hide_catalog %}checked{% endif %}>

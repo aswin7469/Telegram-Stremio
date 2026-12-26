@@ -12,6 +12,7 @@ REASONS = {
     "lookup_error": "Lookup error",
     "low_quality": "Low quality (CAM/TS)",
     "resolution": "Resolution not allowed",
+    "advanced_filter": "Duplicate technical variant",
     "insert_failed": "Could not save to database",
     "unknown": "Unknown reason",
 }

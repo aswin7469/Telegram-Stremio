@@ -679,7 +679,18 @@ class ScanManager:
                     status=insert_status,
                 )
             if updated_id:
-                if insert_status.get("duplicate_skipped"):
+                if insert_status.get("advanced_filter_skipped"):
+                    s["counters"]["skipped_dup"] += 1
+                    await route_to_skip_channel(
+                        client, message,
+                        reason=make_reason(
+                            "advanced_filter",
+                            f"Same codec, cuts and tags as existing file: {insert_status.get('duplicate_of') or 'an indexed variant'}",
+                        ),
+                        source="Advanced File Filtering",
+                        delete_original=False,
+                    )
+                elif insert_status.get("duplicate_skipped"):
                     s["counters"]["skipped_dup"] += 1
                 else:
                     s["counters"]["indexed"] += 1
