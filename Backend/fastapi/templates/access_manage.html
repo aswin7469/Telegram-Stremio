@@ -89,6 +89,7 @@
         </div>
         <div class="page-actions">
             <button onclick="loadTokens()" class="glass-btn px-4 py-2 text-sm"><i class="fa-solid fa-rotate-right"></i> Refresh</button>
+            <button onclick="sendSubscriberMessage(null)" class="glass-btn px-4 py-2 text-sm"><i class="fa-solid fa-bullhorn"></i> Broadcast</button>
             <button onclick="openCreateModal()" class="glass-btn glass-btn-primary px-4 py-2 text-sm"><i class="fa-solid fa-plus"></i> New token</button>
         </div>
     </header>
@@ -401,6 +402,7 @@
 
         if (subEnabled) {
             if (t.user_id) {
+                btns += `<button onclick="sendSubscriberMessage(${t.user_id})" class="action-chip">Message</button>`;
                 btns += `<button onclick="openAssignModal(${t.user_id}, '${safeName}', '')" class="action-chip">Assign</button>`;
                 btns += `<button onclick="openSubModal(${t.user_id}, '${safeName}', 'extend', '')" class="action-chip">Extend</button>`;
                 btns += `<button onclick="openSubModal(${t.user_id}, '${safeName}', 'reduce', '')" class="action-chip">Reduce</button>`;
@@ -733,5 +735,18 @@
 
     loadPlans();
     loadTokens();
+</script>
+<script>
+async function sendSubscriberMessage(userId) {
+    const text = (prompt(userId ? 'Message to this user:' : 'Message to ALL linked users, including expired ones:') || '').trim();
+    if (!text || (!userId && !confirm(`Send this to everyone?\n\n${text}`))) return;
+    const url = userId ? `/api/admin/access/users/${userId}/message` : '/api/admin/access/broadcast/message';
+    try {
+        const res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})});
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed');
+        alert(userId ? 'Sent.' : `Sending to ${data.total} users.`);
+    } catch (e) { alert(e.message); }
+}
 </script>
 {% endblock %}

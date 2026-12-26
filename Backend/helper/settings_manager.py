@@ -13,6 +13,7 @@ LOW_QUALITY_UPLOAD_MODES = ("off", "skip", "skip_notify")
 #----- Default values (used when nothing exists in the DB yet)
 _DEFAULTS: Dict[str, Any] = {
     "replace_mode": True,
+    "forward_subscriber_messages": False,
     "allow_multipart_video": False,
     "advanced_file_filtering": False,
     "allow_unknown_resolution": True,
@@ -115,6 +116,10 @@ class Settings:
         self._d = merged
 
     #----- Booleans
+    @property
+    def forward_subscriber_messages(self) -> bool:
+        return bool(self._d.get("forward_subscriber_messages", False))
+
     @property
     def replace_mode(self) -> bool:
         return bool(self._d["replace_mode"])
