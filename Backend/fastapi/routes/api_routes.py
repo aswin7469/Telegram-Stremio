@@ -2276,10 +2276,10 @@ async def get_tools_channels_api() -> dict:
 
     for channel in settings.auth_channels:
         add_channel(channel, "AUTH")
+    # Manual-add destinations are valid scanner sources; present them in the
+    # same selectable AUTH list rather than as a separate channel category.
     for channel in settings.manual_channels:
-        add_channel(channel, "Manual-add")
-    if settings.skip_channel:
-        add_channel(settings.skip_channel, "Skip", selectable=False)
+        add_channel(channel, "AUTH")
 
     client = _scan_client()
 

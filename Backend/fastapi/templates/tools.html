@@ -1006,11 +1006,11 @@ async function loadChannels() {
             list.innerHTML = `<div class="hint">No AUTH channels configured. Add them in <a href="/admin/settings" style="color:var(--primary)">Settings</a>.</div>`;
             return;
         }
-        const groups = ['AUTH', 'Manual-add', 'Skip'];
+        const groups = ['AUTH'];
         list.innerHTML = groups.map(kind => {
             const items = channels.filter(c => String(c.kind || '').split(' · ').includes(kind));
             if (!items.length) return '';
-            return `<div class="hint" style="margin:.45rem 0 .2rem;font-weight:700">${kind === 'AUTH' ? 'AUTH channels' : kind === 'Manual-add' ? 'Manual-add channels' : 'Skip channel'}</div>` +
+            return `<div class="hint" style="margin:.45rem 0 .2rem;font-weight:700">${'AUTH channels'}</div>` +
                 items.map(c => `
                     <label class="chip ${c.selectable === false ? 'opacity-60' : ''}" data-id="${escapeHtmlAttr(c.id)}">
                         <input type="checkbox" value="${escapeHtmlAttr(c.id)}" onchange="onChipChange(this)" ${c.selectable === false ? 'disabled' : ''}>
