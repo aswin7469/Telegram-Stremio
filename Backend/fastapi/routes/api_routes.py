@@ -1979,6 +1979,13 @@ async def update_settings_api(payload: dict) -> dict:
                     detail=f"Invalid database URI (must start with mongodb:// or mongodb+srv://): {uri[:30]}…"
                 )
 
+    if "free_access_requests" in payload:
+        payload["free_access_requests"] = bool(payload["free_access_requests"])
+    if "free_access_days" in payload:
+        try:
+            payload["free_access_days"] = max(1, int(payload["free_access_days"]))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="'free_access_days' must be a number.")
     if "approver_ids" in payload:
         if not isinstance(payload["approver_ids"], list):
             raise HTTPException(status_code=400, detail="'approver_ids' must be a list.")

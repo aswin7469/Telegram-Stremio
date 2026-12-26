@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from pyrogram import Client, filters
+from pyrogram import Client, enums, filters
 from pyrogram.types import (
     CallbackQuery,
     ForceReply,
@@ -47,15 +47,56 @@ def _plan_info_text(mention: str, username_str: str, user_id: int, duration, pri
 
 #----- Update the acting admin's caption plus every other admin's copy
 async def _apply_admin_captions(client: Client, callback_query: CallbackQuery, admin_messages: list, status_caption: str):
-    await callback_query.message.edit_caption(status_caption)
+    msg = callback_query.message
+    await (msg.edit_caption if msg.photo else msg.edit_text)(status_caption)
     acting_msg_id = callback_query.message.id
     for am in admin_messages:
         if am["message_id"] == acting_msg_id:
             continue
         try:
-            await client.edit_message_caption(chat_id=am["chat_id"], message_id=am["message_id"], caption=status_caption)
+            if am.get("is_text"):
+                await client.edit_message_text(chat_id=am["chat_id"], message_id=am["message_id"], text=status_caption)
+            else:
+                await client.edit_message_caption(chat_id=am["chat_id"], message_id=am["message_id"], caption=status_caption)
         except Exception:
             pass
+
+
+@Client.on_callback_query(filters.regex(r"^request_free_access$"))
+async def request_free_access(client: Client, callback_query: CallbackQuery):
+    settings = SettingsManager.current()
+    if not settings.subscription or not settings.free_access_requests:
+        return await callback_query.answer("Free access requests are not enabled.", show_alert=True)
+    user = callback_query.from_user
+    if not user:
+        return await callback_query.answer("Please request access from your personal account.", show_alert=True)
+    await db.update_user_interaction(user.id, user.first_name, user.username)
+    record = await db.get_user(user.id)
+    if db.is_subscription_active(record):
+        return await callback_query.answer("Your subscription is already active.", show_alert=True)
+    if not await db.create_free_access_request(user.id, settings.free_access_days):
+        return await callback_query.answer("You already have a pending request. Please await approval.", show_alert=True)
+    await callback_query.answer()
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Approve", callback_data=f"approve_{user.id}"),
+        InlineKeyboardButton("❌ Reject", callback_data=f"reject_{user.id}"),
+    ]])
+    info = _plan_info_text(user.mention, f"@{user.username}" if user.username else "N/A",
+                           user.id, settings.free_access_days, 0)
+    text = f"<b>🎁 New Free Access Request</b>\n\n{info}\n\nPlease approve or reject this free access request."
+    notified = False
+    for approver_id in _approver_ids():
+        try:
+            sent = await client.send_message(approver_id, text, reply_markup=keyboard)
+            await db.add_free_access_admin_message(user.id, approver_id, sent.id)
+            notified = True
+        except Exception as exc:
+            LOGGER.error(f"Failed to notify approver {approver_id} of free access request: {exc}")
+    if notified:
+        await callback_query.message.reply_text("✅ Admins have been notified. Please await approval.")
+    else:
+        await db.reject_payment(user.id)
+        await callback_query.message.reply_text("⚠️ Could not notify the admins. Please try again later or contact the owner.")
 
 
 #----- Plan button pressed: compute expiry, DM payment instructions, set pending state
@@ -69,6 +110,10 @@ async def plan_selection(client: Client, callback_query: CallbackQuery):
     plan = next((p for p in plans if p["_id"] == plan_id), None)
     if not plan:
         return await callback_query.answer("Invalid plan.", show_alert=True)
+
+    existing = await db.get_user(callback_query.from_user.id) if callback_query.from_user else None
+    if ((existing or {}).get("pending_payment") or {}).get("request_type") == "free":
+        return await callback_query.answer("Your free access request is pending. Please await approval.", show_alert=True)
 
     duration = plan["days"]
     await callback_query.answer()
@@ -154,6 +199,9 @@ async def handle_payment_screenshot(client: Client, message: Message):
             return
 
         pending = user["pending_payment"]
+        if pending.get("request_type") == "free":
+            await message.reply_text("Your free access request is pending. No payment screenshot is needed.", quote=True)
+            return
         duration = pending.get("duration", "?")
         price = pending.get("price", "?")
         currency = pending.get("currency", "INR")
@@ -229,6 +277,7 @@ async def admin_review(client: Client, callback_query: CallbackQuery):
     duration = user_pre["pending_payment"].get("duration", "?")
     price = user_pre["pending_payment"].get("price", "?")
     currency = user_pre["pending_payment"].get("currency", "INR")
+    is_free = user_pre["pending_payment"].get("request_type") == "free"
 
     if action == "approve":
         user_data = await db.approve_payment(target_user_id)
@@ -256,13 +305,18 @@ async def admin_review(client: Client, callback_query: CallbackQuery):
 
         expiry_str = user_data["subscription_expiry"].strftime("%Y-%m-%d")
         success_text = (
-            f"🎉 <b>Payment Approved!</b>\n\n"
+            f"🎉 <b>{'Free Access' if is_free else 'Payment'} Approved!</b>\n\n"
             f"Your subscription is now active until <b>{expiry_str}</b>."
             f"{invite_text}"
         )
         if links:
             success_text += "\n\n" + links
         await client.send_message(target_user_id, success_text)
+        if custom := SettingsManager.current().subscription_approval_message:
+            try:
+                await client.send_message(target_user_id, custom, parse_mode=enums.ParseMode.DISABLED)
+            except Exception as exc:
+                LOGGER.warning(f"Could not send approval message to {target_user_id}: {exc}")
 
         mention, username_str = await _resolve_target_info(client, target_user_id)
         info_text = _plan_info_text(mention, username_str, target_user_id, duration, price, currency)
@@ -274,6 +328,7 @@ async def admin_review(client: Client, callback_query: CallbackQuery):
 
         await client.send_message(
             target_user_id,
+            "❌ <b>Free Access Request Rejected</b>\n\nPlease contact the admin for details." if is_free else
             "❌ <b>Payment Rejected</b>\n\nYour recent payment submission was rejected by the admin. Please contact the admin or try submitting again."
         )
         mention, username_str = await _resolve_target_info(client, target_user_id)
