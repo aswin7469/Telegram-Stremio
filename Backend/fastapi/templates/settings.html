@@ -184,6 +184,17 @@
     <div class="settings-card">
         <h2><i class="fa-solid fa-sliders"></i> General</h2>
         <div class="space-y-4">
+            <div style="margin-bottom:.75rem">
+                <span class="toggle-label">Resolutions to ingest</span><br>
+                {% for resolution in ["360p","480p","720p","1080p","1440p","2160p","other"] %}
+                <label style="margin-right:.75rem"><input type="checkbox" class="ingest-resolution" value="{{ resolution }}" {% if resolution in settings.ingestion_resolutions %}checked{% endif %}> {{ resolution }}</label>
+                {% endfor %}
+            </div>
+            <label class="toggle-wrap">
+                <input type="checkbox" class="toggle-input" id="allow_unknown_resolution" {% if settings.allow_unknown_resolution %}checked{% endif %}>
+                <span class="toggle-track"></span>
+                <span class="toggle-label">Allow unknown resolution<br><small>Index files with no resolution in the name, caption or video info.</small></span>
+            </label>
             <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="replace_mode"
                     {% if settings.replace_mode %}checked{% endif %} onchange="toggleDuplicateProtection()">
@@ -1774,6 +1785,8 @@ async function saveSettings() {
 
     const payload = {
         replace_mode:                  document.getElementById('replace_mode').checked,
+        ingestion_resolutions: [...document.querySelectorAll('.ingest-resolution:checked')].map(el => el.value),
+        allow_unknown_resolution: document.getElementById('allow_unknown_resolution').checked,
         duplicate_protection:          document.getElementById('duplicate_protection').checked,
         hide_catalog:                  document.getElementById('hide_catalog').checked,
         admin_username:                document.getElementById('admin_username').value.trim(),
@@ -1931,6 +1944,8 @@ async function refreshSettingsFromServer() {
 function renderSettings(s) {
     // Toggles
     document.getElementById('replace_mode').checked = !!s.replace_mode;
+    document.querySelectorAll('.ingest-resolution').forEach(el => { el.checked = (s.ingestion_resolutions || []).includes(el.value); });
+    document.getElementById('allow_unknown_resolution').checked = !!s.allow_unknown_resolution;
     document.getElementById('duplicate_protection').checked = !!s.duplicate_protection;
     toggleDuplicateProtection();
     document.getElementById('hide_catalog').checked = !!s.hide_catalog;

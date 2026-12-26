@@ -37,6 +37,7 @@ from Backend.helper.metadata.resolvers import (
     resolve_movie,
     resolve_series,
 )
+from Backend.helper.resolution_policy import rejection_reason, source_resolution
 from Backend.helper.settings_manager import SettingsManager
 from Backend.helper.skip_reasons import describe_search, set_reason
 from Backend.helper.split_files import parse_combined_episodes, parse_split_info, strip_part_suffix
@@ -162,8 +163,14 @@ async def metadata(
     ):
         absolute = plain_episode_only = True
 
+    quality = quality or source_resolution(parse_target) or quality_from_dimensions(video_height, video_width)
+    #----- An explicit override ID is a deliberate admin choice and is never filtered
+    if not override_id and (reason := rejection_reason(quality)):
+        LOGGER.info(f"Skipping {filename}: {reason}")
+        set_reason(skip_info, "resolution", reason)
+        return None
     if not quality:
-        quality = quality_from_dimensions(video_height, video_width) or "HD"
+        quality = "HD"
         LOGGER.info(f"No resolution in {filename}; using quality {quality}")
     if not title and allow_untitled and override_id:
         title = "manual"
