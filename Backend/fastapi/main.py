@@ -141,6 +141,7 @@ from Backend.fastapi.routes.stream_routes import router as stream_router
 from Backend.fastapi.routes.cf_routes import router as cf_router
 from Backend.fastapi.routes.stremio_routes import router as stremio_router
 from Backend.fastapi.routes.webdav_routes import router as webdav_router
+from Backend.fastapi.routes.manual_batch_routes import router as manual_batch_routes_router
 from Backend.fastapi.routes.bulk_routes import router as bulk_routes_router
 from Backend.fastapi.routes.coverage_routes import router as coverage_routes_router
 from Backend.fastapi.routes.template_routes import (
@@ -200,6 +201,7 @@ app.include_router(stream_router)
 app.include_router(cf_router)
 app.include_router(stremio_router)
 app.include_router(webdav_router)
+app.include_router(manual_batch_routes_router)
 app.include_router(bulk_routes_router)
 app.include_router(coverage_routes_router)
 
