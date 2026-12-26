@@ -14,6 +14,7 @@ from Backend.helper.encrypt import encode_string
 from Backend.helper.low_quality import block_low_quality_upload, detect_low_quality
 from Backend.helper.manual_add import resolve_telegram_message, stamp_caption_with_id
 from Backend.helper.requests_manager import auto_fulfill
+from Backend.helper.metadata.name_identity import alternate_media_title, choose_media_title
 from Backend.helper.metadata import caption_with_links, extract_default_id, has_raw_ref, metadata
 from Backend.helper.pyro import apply_video_thumb_to_metadata, clean_filename, finalize_media_name, get_readable_file_size, resolve_video_thumb_url
 from Backend.helper.settings_manager import SettingsManager
@@ -57,7 +58,7 @@ def _is_manual_channel(chat_id) -> bool:
 #----- Common message field extraction shared by the channel handlers
 def _extract_fields(message: Message):
     file = message.video or message.document
-    title = message.caption or file.file_name
+    title = choose_media_title(message.caption, file.file_name)
     channel = str(message.chat.id).replace("-100", "")
     return file, title, message.id, file.file_size, get_readable_file_size(file.file_size), channel
 
@@ -245,6 +246,22 @@ async def _prepare_upload(client, message, override_id=None, season_hint=None, s
         force_episode=force_episode, allow_untitled=allow_untitled,
         **_video_dimensions(message),
     )
+    #----- Second attempt with the other of caption / file name when the first one misses
+    if metadata_info is None:
+        media = message.video or message.document
+        other = alternate_media_title(message.caption, getattr(media, "file_name", None), title)
+        if other:
+            metadata_info = await metadata(
+                clean_filename(other), int(channel), msg_id,
+                override_id=override_id or extract_default_id(caption_with_links(message)),
+                season_hint=season_hint, skip_info=skip_info,
+                force_episode=force_episode, allow_untitled=allow_untitled,
+                **_video_dimensions(message),
+            )
+            if metadata_info is not None:
+                title = other
+                if skip_info is not None:
+                    skip_info.clear()
     if metadata_info is None:
         LOGGER.warning(f"Metadata failed for file: {title} (ID: {msg_id})")
         return None
