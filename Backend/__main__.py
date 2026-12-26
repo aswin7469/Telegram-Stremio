@@ -35,6 +35,8 @@ async def start_services():
         await asyncio.sleep(1.2)
 
         await SettingsManager.initialize(db)
+        from Backend.helper.channel_ingestion import initialize as initialize_channel_ingestion
+        await initialize_channel_ingestion(db)
         app.add_middleware(SessionMiddleware, secret_key=SettingsManager.current().session_secret or secrets.token_hex(32))
         await asyncio.sleep(0.5)
 

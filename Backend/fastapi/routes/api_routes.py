@@ -3309,3 +3309,17 @@ async def bot_admin_apply_status_api() -> dict:
             "error": st["error"],
         },
     }
+
+
+#----- Per-AUTH-channel live-ingestion controls
+async def get_channel_ingestion_api() -> dict:
+    from Backend.helper.channel_ingestion import channel_status
+    return await channel_status()
+
+
+async def set_channel_ingestion_api(payload: dict) -> dict:
+    from Backend.helper.channel_ingestion import set_channel_enabled
+    try:
+        return await set_channel_enabled(payload.get("channel", ""), payload.get("enabled"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))

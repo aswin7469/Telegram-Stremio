@@ -18,6 +18,7 @@ from Backend.helper.metadata.name_identity import alternate_media_title, choose_
 from Backend.helper.metadata import caption_with_links, extract_default_id, has_raw_ref, metadata
 from Backend.helper.pyro import apply_video_thumb_to_metadata, clean_filename, finalize_media_name, get_readable_file_size, resolve_video_thumb_url
 from Backend.helper.settings_manager import SettingsManager
+from Backend.helper.channel_ingestion import live_ingestion_enabled
 from Backend.helper.skip_channel import is_skip_channel, route_to_skip_channel
 from Backend.helper.skip_reasons import make_reason
 from Backend.helper.skipped_files import record_skip
@@ -315,6 +316,8 @@ async def reingest_message(client: Client, message: Message, override_id: str | 
 async def file_receive_handler(client: Client, message: Message):
     if is_skip_channel(message):
         return
+    if not live_ingestion_enabled(message.chat.id):
+        return
 
     session = Backend.MANUAL_SESSION
     is_manual = _is_manual_channel(message.chat.id)
@@ -381,6 +384,8 @@ def _override_matches_indexed(override_id: str, imdb_id, tmdb_id) -> bool:
 @Client.on_edited_message(filters.channel & (filters.document | filters.video))
 async def file_edited_handler(client: Client, message: Message):
     if str(message.chat.id) not in SettingsManager.current().auth_channels:
+        return
+    if not live_ingestion_enabled(message.chat.id):
         return
     try:
         if not _is_supported_media(message):

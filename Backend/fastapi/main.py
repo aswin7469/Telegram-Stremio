@@ -60,6 +60,8 @@ from Backend.fastapi.routes.api_routes import (
     download_logs_api,
     get_admin_stats_api,
     get_db_stats_api,
+    get_channel_ingestion_api,
+    set_channel_ingestion_api,
     get_all_subscribers_api,
     get_all_tokens_api,
     get_auto_catalog_settings_api,
@@ -413,6 +415,16 @@ async def update_token_cf(token: str, payload: dict, _: bool = Depends(require_a
 @app.delete("/api/tokens/{token}")
 async def revoke_token(token: str, _: bool = Depends(require_auth)):
     return await revoke_token_api(token)
+
+@app.get("/api/system/ingestion")
+async def get_channel_ingestion(_: bool = Depends(require_auth)):
+    return await get_channel_ingestion_api()
+
+
+@app.post("/api/system/ingestion/channel")
+async def set_channel_ingestion(payload: dict, _: bool = Depends(require_auth)):
+    return await set_channel_ingestion_api(payload)
+
 
 @app.get("/api/system/stats")
 async def get_system_stats(_: bool = Depends(require_auth)):

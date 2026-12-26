@@ -93,6 +93,12 @@
     border-color: color-mix(in srgb, var(--primary) 45%, transparent);
     background: color-mix(in srgb, var(--primary) 12%, transparent);
 }
+.auto-check.is-on {
+    color: var(--ok, #22c55e);
+    border-color: color-mix(in srgb, var(--ok, #22c55e) 45%, transparent);
+    background: color-mix(in srgb, var(--ok, #22c55e) 10%, transparent);
+}
+.auto-check input { accent-color: var(--ok, #22c55e); }
 
 /* ── Grid helpers ────────────────────────────────────────────────────────── */
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
@@ -282,8 +288,7 @@
         <!-- Auth Channels -->
         <label class="s-label">AUTH_CHANNELS
             <span style="font-weight:400;text-transform:none;letter-spacing:0">
-                — users must be a member of at least one. Tick <strong>Anime</strong> on a
-                channel to index its files with Kitsu → TVDB → TMDB → Cinemeta priority.</span>
+                — users must be a member of at least one. Tick <strong>Anime</strong> to use Kitsu → TVDB → TMDB → Cinemeta priority; switch <strong>Auto</strong> off to pause live ingestion for that channel.</span>
         </label>
         {% set anime_norm = settings.anime_channels | map('string') | map('replace', '-100', '') | list %}
         {% set titles = settings.channel_titles or {} %}
@@ -296,6 +301,10 @@
                 <label class="anime-check {% if is_anime %}is-anime{% endif %}" title="Mark as anime channel — uses Kitsu → TVDB → TMDB → Cinemeta">
                     <input type="checkbox" class="anime-toggle" {% if is_anime %}checked{% endif %} onchange="syncAnimeChip(this)">
                     <span>Anime</span>
+                </label>
+                <label class="anime-check auto-check is-on" title="Auto ingestion — turn off to skip new posts from this channel. Existing media and manual scans are unaffected.">
+                    <input type="checkbox" class="auto-toggle" checked onchange="toggleAuto(this)">
+                    <span>Auto</span>
                 </label>
                 <button class="remove-btn" onclick="removeItem(this)" title="Remove">
                     <i class="fa-solid fa-xmark"></i>
@@ -1645,6 +1654,57 @@ function generateSessionSecret() {
 }
 
 /* ── Multi-value list helpers ─────────────────────────────────────────── */
+const ingestionEnabled = {};
+const channelKey = id => String(id).replace(/^-100/, '');
+function syncAutoChip(cb) {
+    const chip = cb.closest('.auto-check');
+    if (chip) chip.classList.toggle('is-on', cb.checked);
+}
+function applyAutoStates() {
+    document.querySelectorAll('#auth_channels_items .auth-item').forEach(row => {
+        const channel = row.querySelector('[data-list="auth_channels"]');
+        const cb = row.querySelector('.auto-toggle');
+        if (!channel || !cb || cb.dataset.busy) return;
+        const key = channelKey(channel.dataset.id || '');
+        if (key in ingestionEnabled) { cb.checked = ingestionEnabled[key]; syncAutoChip(cb); }
+    });
+}
+async function toggleAuto(cb) {
+    const channelEl = cb.closest('.auth-item')?.querySelector('[data-list="auth_channels"]');
+    const channel = channelEl ? (channelEl.dataset.id || '') : '';
+    const wanted = cb.checked;
+    syncAutoChip(cb);
+    cb.dataset.busy = '1';
+    cb.disabled = true;
+    try {
+        const res = await fetch('/api/system/ingestion/channel', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({channel, enabled: wanted})
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.detail || 'Could not save ingestion state');
+        (result.channels || []).forEach(item => { ingestionEnabled[channelKey(item.channel)] = item.enabled !== false; });
+        applyAutoStates();
+        showToast(wanted ? 'Auto ingestion on.' : 'Auto ingestion off.', 'success', 'Saved');
+    } catch (error) {
+        cb.checked = !wanted;
+        syncAutoChip(cb);
+        showToast(error.message || 'Could not save ingestion state', 'error', 'Ingestion');
+    } finally {
+        delete cb.dataset.busy;
+        cb.disabled = false;
+    }
+}
+async function refreshIngestion() {
+    try {
+        const res = await fetch('/api/system/ingestion', {cache: 'no-store'});
+        if (!res.ok) return;
+        const result = await res.json();
+        (result.channels || []).forEach(item => { ingestionEnabled[channelKey(item.channel)] = item.enabled !== false; });
+        applyAutoStates();
+    } catch (error) { /* keep the last known state */ }
+}
+
 function authRowHTML(id, title, isAnime) {
     const display = title ? escapeHtmlAttr(title) : escapeHtmlAttr(id);
     return `
@@ -1652,6 +1712,10 @@ function authRowHTML(id, title, isAnime) {
         <label class="anime-check ${isAnime ? 'is-anime' : ''}" title="Mark as anime channel — uses Kitsu → TVDB → TMDB → Cinemeta">
             <input type="checkbox" class="anime-toggle" ${isAnime ? 'checked' : ''} onchange="syncAnimeChip(this)">
             <span>Anime</span>
+        </label>
+        <label class="anime-check auto-check is-on" title="Auto ingestion — turn off to skip new posts from this channel. Existing media and manual scans are unaffected.">
+            <input type="checkbox" class="auto-toggle" checked onchange="toggleAuto(this)">
+            <span>Auto</span>
         </label>
         <button class="remove-btn" onclick="removeItem(this)" title="Remove">
             <i class="fa-solid fa-xmark"></i>
@@ -2066,6 +2130,7 @@ function renderSettings(s) {
 
     const titles = s.channel_titles || {};
     rebuildAuthChannels(s.auth_channels, s.anime_channels, titles);
+    refreshIngestion();
     rebuildSimpleList('approver_ids_items', s.approver_ids, 'number');
     document.getElementById('free_access_requests').checked = !!s.free_access_requests;
     document.getElementById('free_access_days').value = s.free_access_days || 30;
@@ -2284,6 +2349,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     toggleDuplicateProtection();
     toggleMediaflowFields();
+    refreshIngestion();
     loadDbStats();
     loadLogs();
 });
