@@ -14,6 +14,8 @@ class QualityPart(BaseModel):
 
 class QualityDetail(BaseModel):
     quality: str
+    video_part: Optional[int] = None
+    video_group: Optional[str] = None
     id: str
     name: str
     size: str

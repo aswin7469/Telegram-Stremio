@@ -15,6 +15,7 @@ import httpx
 
 from Backend import __version__, db
 from Backend.helper.low_quality import detect_low_quality
+from Backend.helper.multipart_video import with_video_part
 from Backend.helper.database import META_PROJECTION
 from Backend.helper.auto_catalog import catalog_sort_key
 from Backend.helper.bounded import BoundedDict
@@ -2225,6 +2226,9 @@ async def get_streams(
         }
         via = own_bots.stream_via(token_data)
         for quality in media_details.get("telegram", []):
+            quality = with_video_part(quality)
+            if quality.get("video_part") and not SettingsManager.current().allow_multipart_video:
+                continue
             if quality.get("id"):
                 filename = quality.get("name", "")
                 quality_str = quality.get("quality", "HD")
@@ -2260,6 +2264,8 @@ async def get_streams(
                     if cam := detect_low_quality(filename):
                         name = f"⚠️ {cam} {name}"
                         title = f"{title}\n⚠️ Camrip: theatre-quality copy"
+                    if quality.get("video_part"):
+                        name = f"{name} Part {quality['video_part']}"
                     if combined:
                         label = "Full" if combined.get("start") is None else f"E{combined['start']:02d}-E{combined['end']:02d}"
                         if label.lower() not in name.lower():

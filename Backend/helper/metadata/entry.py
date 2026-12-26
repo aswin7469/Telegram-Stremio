@@ -37,6 +37,7 @@ from Backend.helper.metadata.resolvers import (
     resolve_movie,
     resolve_series,
 )
+from Backend.helper.multipart_video import video_part
 from Backend.helper.resolution_policy import rejection_reason, source_resolution
 from Backend.helper.settings_manager import SettingsManager
 from Backend.helper.skip_reasons import describe_search, set_reason
@@ -83,12 +84,15 @@ async def metadata(
     #----- skip_info (optional dict) is filled with {"code", "label", "detail"} whenever None is returned.
     #----- force_episode=(season, episode) overrides the parsed numbers; allow_untitled lets an explicit
     #----- override_id resolve a file whose name has no usable title (admin "Fix with ID").
-    if is_multipart_video(filename):
+    part = video_part(filename) if SettingsManager.current().allow_multipart_video else None
+    if is_multipart_video(filename) and not part:
         LOGGER.info(f"Skipping {filename}: split video file not meant to be combined in Stremio")
         set_reason(skip_info, "split_part", filename)
         return None
 
-    split_info = parse_split_info(filename)
+    if part:
+        filename = part["clean"]
+    split_info = None if part else parse_split_info(filename)
     part_number = split_info[1] if split_info else None
     parse_target = strip_part_suffix(filename) if split_info else filename
 
@@ -251,6 +255,8 @@ async def metadata(
             if anime_channel:
                 result["is_anime"] = True
             result["group_key"] = group_key
+            if part:
+                result["video_part"], result["video_group"] = part["number"], part["group"]
             result["part_number"] = part_number
             #----- Review flags only make sense for automatic matches
             if default_id:

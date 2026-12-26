@@ -201,6 +201,11 @@
                 <span class="toggle-label">Advanced file filtering<br><small>With Replace Mode on, keep different cuts, sources, codecs, HDR and audio at one resolution.</small></span>
             </label>
             <label class="toggle-wrap">
+                <input type="checkbox" class="toggle-input" id="allow_multipart_video" {% if settings.allow_multipart_video %}checked{% endif %}>
+                <span class="toggle-track"></span>
+                <span class="toggle-label">Multi-part videos<br><small>Index part1 / cd1 videos and list each part as its own stream.</small></span>
+            </label>
+            <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="replace_mode"
                     {% if settings.replace_mode %}checked{% endif %} onchange="toggleDuplicateProtection()">
                 <span class="toggle-track"></span>
@@ -1790,6 +1795,7 @@ async function saveSettings() {
 
     const payload = {
         replace_mode:                  document.getElementById('replace_mode').checked,
+        allow_multipart_video: document.getElementById('allow_multipart_video').checked,
         advanced_file_filtering: document.getElementById('advanced_file_filtering').checked,
         ingestion_resolutions: [...document.querySelectorAll('.ingest-resolution:checked')].map(el => el.value),
         allow_unknown_resolution: document.getElementById('allow_unknown_resolution').checked,
@@ -1950,6 +1956,7 @@ async function refreshSettingsFromServer() {
 function renderSettings(s) {
     // Toggles
     document.getElementById('replace_mode').checked = !!s.replace_mode;
+    document.getElementById('allow_multipart_video').checked = !!s.allow_multipart_video;
     document.getElementById('advanced_file_filtering').checked = !!s.advanced_file_filtering;
     document.querySelectorAll('.ingest-resolution').forEach(el => { el.checked = (s.ingestion_resolutions || []).includes(el.value); });
     document.getElementById('allow_unknown_resolution').checked = !!s.allow_unknown_resolution;
