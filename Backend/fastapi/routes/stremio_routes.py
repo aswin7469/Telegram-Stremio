@@ -46,7 +46,7 @@ router = APIRouter(prefix="/stremio", tags=["Stremio Addon"])
 templates = Jinja2Templates(directory="Backend/fastapi/templates")
 
 #----- Addon configuration
-ADDON_NAME = "Telegram"
+ADDON_NAME = "CaitlinStreamTG"
 ADDON_VERSION = __version__
 PAGE_SIZE = 15
 
@@ -774,7 +774,7 @@ async def get_manifest(token: str, token_data: dict = Depends(verify_token)):
         "id": f"telegram.media.{token[:8]}",
         "version": addon_version,
         "name": addon_name,
-        "logo": "https://raw.githubusercontent.com/weebzone/Telegram-Stremio/master/assets/brand/logo-256.png",
+        "logo": "https://drive.fowlers.site/0:/misc/caitlin-logo.jpg",
         "background": "https://raw.githubusercontent.com/weebzone/Telegram-Stremio/master/assets/brand/background.png",
         "description": addon_desc,
         "types": ["movie", "series"],
