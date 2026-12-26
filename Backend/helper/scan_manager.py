@@ -103,7 +103,9 @@ class ScanManager:
     def _blank_state() -> Dict[str, Any]:
         return {
             "status": "idle",            
-            "mode": "scan",              
+            "mode": "scan",
+            "start_id": None,
+            "end_id": None,
             "selected_channels": [],     
             "pending": [],               
             "current_channel": None,
@@ -196,6 +198,8 @@ class ScanManager:
         return {
             "status": s["status"],
             "mode": s["mode"],
+            "start_id": s.get("start_id"),
+            "end_id": s.get("end_id"),
             "is_running": s["status"] == "running",
             "auto_paused": not self._online_gate.is_set(),
             "resumable": s["status"] in ("paused", "cancelled") and bool(s["pending"]),
@@ -235,7 +239,8 @@ class ScanManager:
                 return True
         return False
 
-    async def start(self, client, channels: List[str], mode: str = "scan") -> Dict[str, Any]:
+    async def start(self, client, channels: List[str], mode: str = "scan",
+                    start_id: int | None = None, end_id: int | None = None) -> Dict[str, Any]:
         async with self._lock:
             if self.state["status"] == "running":
                 return {"ok": False, "message": "A scan is already running."}
@@ -248,6 +253,7 @@ class ScanManager:
             if not channels:
                 return {"ok": False, "message": "No channels selected."}
 
+            resume_existing = self.state["status"] in ("paused", "cancelled") and bool(self.state["pending"])
             if mode == "rescan":
                 for ch in channels:
                     try:
@@ -279,6 +285,19 @@ class ScanManager:
                     self.state["counters"] = self._blank_counters()
 
             self.state["mode"] = mode
+            if start_id is not None and end_id is not None:
+                self.state["start_id"] = int(start_id)
+                self.state["end_id"] = int(end_id)
+                if mode == "rescan" or not resume_existing:
+                    self.state["cursors"] = {str(ch): int(start_id) for ch in channels}
+                else:
+                    for ch in channels:
+                        self.state["cursors"][str(ch)] = max(
+                            int(self.state["cursors"].get(str(ch), start_id) or start_id), int(start_id)
+                        )
+            elif not resume_existing:
+                self.state["start_id"] = None
+                self.state["end_id"] = None
             self.state["status"] = "running"
             self.state["error"] = None
             self.state["finished_at"] = 0.0
@@ -366,12 +385,18 @@ class ScanManager:
 
         last_id = await self._probe_last_message_id(client, chat_id)
         use_probe = last_id is not None and last_id >= 1
-        s["current_target_id"] = last_id if use_probe else 0
+        range_start = int(s.get("start_id") or 1)
+        range_end = int(s["end_id"]) if s.get("end_id") is not None else None
+        effective_end = min(last_id, range_end) if use_probe and range_end is not None else (
+            last_id if use_probe else range_end
+        )
+        s["current_target_id"] = effective_end if effective_end is not None else 0
 
-        current = int(s["cursors"].get(str(ch_key), 1) or 1)
+        current = int(s["cursors"].get(str(ch_key), range_start) or range_start)
+        current = max(current, range_start)
         LOGGER.info(
             f"[ScanManager] Scanning {s['current_channel_name']} ({chat_id}) from id {current}"
-            + (f" up to {last_id} (probe)" if use_probe else " (heuristic mode — probe unavailable)")
+            + (f" up to {effective_end}" if effective_end is not None else " (heuristic mode — probe unavailable)")
         )
 
         empty_streak = 0
@@ -379,16 +404,16 @@ class ScanManager:
 
         while not self._cancel and current < SCAN_MAX_ID_CAP:
             await self._online_gate.wait()
-            #----- ── Stop condition ───────────────────────────────────────────────
-            if use_probe:
-                if current > last_id:
+            #----- Stop condition: an explicit range is inclusive at both ends.
+            if effective_end is not None:
+                if current > effective_end:
                     break
             elif empty_streak >= SCAN_MAX_EMPTY_BATCHES:
                 break
 
             upper = min(current + SCAN_BATCH_SIZE, SCAN_MAX_ID_CAP)
-            if use_probe:
-                upper = min(upper, last_id + 1)
+            if effective_end is not None:
+                upper = min(upper, effective_end + 1)
             batch_ids = list(range(current, upper))
             if not batch_ids:
                 break

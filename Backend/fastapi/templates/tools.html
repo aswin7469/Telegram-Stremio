@@ -364,6 +364,11 @@
             <button class="btn btn-ghost" type="button" onclick="selectAllChannels(true)"><i class="fa-solid fa-check-double"></i> Select all</button>
             <button class="btn btn-ghost" type="button" onclick="selectAllChannels(false)"><i class="fa-solid fa-xmark"></i> Clear</button>
         </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+            <div><label class="s-label" for="scan-start-id">Start message ID (optional)</label><input id="scan-start-id" type="number" min="1" class="s-input" placeholder="First message ID"></div>
+            <div><label class="s-label" for="scan-end-id">End message ID (optional)</label><input id="scan-end-id" type="number" min="1" class="s-input" placeholder="Last message ID"></div>
+        </div>
+        <p class="hint mt-2">Leave both empty to scan from the saved cursor through the latest message. Enter both to scan only that inclusive message-ID range.</p>
 
         <hr class="divider">
 
@@ -1037,6 +1042,12 @@ function getSelectedChannels() {
 /* ─────────────── Scan control ─────────────── */
 async function startScan(mode) {
     const channels = getSelectedChannels();
+    const startId = document.getElementById('scan-start-id').value.trim();
+    const endId = document.getElementById('scan-end-id').value.trim();
+    if (!!startId !== !!endId) { showToast('Enter both message IDs for a range, or leave both blank.', 'error', 'Scanner'); return; }
+    if (startId && (!Number.isInteger(Number(startId)) || !Number.isInteger(Number(endId)) || Number(startId) < 1 || Number(endId) < Number(startId))) {
+        showToast('Message IDs must be positive whole numbers in ascending order.', 'error', 'Scanner'); return;
+    }
     if (mode === 'scan' && !channels.length) {
         // allow plain resume with no selection only if resumable
         showToast('Select at least one channel to scan.', 'error', 'No channels');
@@ -1046,7 +1057,7 @@ async function startScan(mode) {
         const res = await fetch('/api/admin/tools/scan/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode, channels })
+            body: JSON.stringify({ mode, channels, start_id: startId || null, end_id: endId || null })
         });
         const data = await res.json();
         if (res.ok) {

@@ -2531,7 +2531,25 @@ async def start_scan_api(payload: dict) -> dict:
     if not isinstance(channels, list):
         raise HTTPException(status_code=400, detail="'channels' must be a list.")
 
-    result = await scan_manager.start(client, channels, mode=mode)
+    def optional_message_id(value):
+        if value in (None, ""):
+            return None
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Message IDs must be whole numbers.")
+        if number < 1:
+            raise HTTPException(status_code=400, detail="Message IDs must be positive.")
+        return number
+
+    start_id = optional_message_id(payload.get("start_id"))
+    end_id = optional_message_id(payload.get("end_id"))
+    if (start_id is None) != (end_id is None):
+        raise HTTPException(status_code=400, detail="Enter both message IDs for a range, or leave both blank.")
+    if start_id is not None and end_id < start_id:
+        raise HTTPException(status_code=400, detail="End message ID must be greater than or equal to start message ID.")
+
+    result = await scan_manager.start(client, channels, mode=mode, start_id=start_id, end_id=end_id)
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result.get("message", "Could not start scan."))
     return {"status": "success", **result}
