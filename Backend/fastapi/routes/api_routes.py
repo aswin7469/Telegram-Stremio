@@ -1945,6 +1945,8 @@ async def get_settings_api() -> dict:
     data["admin_password"] = ""
     data["session_secret_set"] = bool(data.get("session_secret"))
     data["session_secret"] = ""
+    data["log_bot_token_set"] = bool(data.get("log_bot_token"))
+    data["log_bot_token"] = ""
 
     try:
         data["database_list"] = db.get_database_list()
@@ -1984,6 +1986,24 @@ async def update_settings_api(payload: dict) -> dict:
         del payload["admin_password"]
     if "session_secret" in payload and not str(payload["session_secret"]).strip():
         del payload["session_secret"]
+
+    #----- Log-channel credentials are write-only; blank keeps the saved token.
+    from Backend.helper import log_channel as _log_channel
+    if payload.pop("log_bot_token_clear", False):
+        payload["log_bot_token"] = ""
+    elif "log_bot_token" in payload:
+        token = str(payload["log_bot_token"] or "").strip()
+        if not token:
+            del payload["log_bot_token"]
+        elif not _log_channel.valid_token(token):
+            raise HTTPException(status_code=400, detail="The log bot token is not valid (expected 123456:ABC…).")
+        else:
+            payload["log_bot_token"] = token
+    if "log_channel" in payload:
+        channel = str(payload["log_channel"] or "").strip()
+        if channel and not re.fullmatch(r"-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{3,31}", channel):
+            raise HTTPException(status_code=400, detail="Log channel must be a numeric ID (-100…) or @username.")
+        payload["log_channel"] = channel
 
     #----- Type coercion and validation
     if "announcement_poster_provider" in payload:
@@ -2851,6 +2871,31 @@ async def get_logs_api(lines: int = 300) -> dict:
         return {"status": "error", "message": str(e), "log": ""}
 
 
+
+
+async def test_log_channel_api(payload: dict) -> dict:
+    from Backend.helper import log_channel as lc
+    cfg = SettingsManager.current()
+    channel = str(payload.get("log_channel") or cfg.log_channel or "").strip()
+    token = str(payload.get("log_bot_token") or cfg.log_bot_token or "").strip()
+    if not channel:
+        raise HTTPException(status_code=400, detail="Enter a log channel ID or @username.")
+    if not lc.valid_token(token):
+        raise HTTPException(status_code=400, detail="Enter a valid log bot token first.")
+    name = await lc.bot_username(token)
+    if not name:
+        raise HTTPException(status_code=400, detail="Telegram rejected this bot token.")
+    ok, error = await lc.send_now(
+        lc._card("🧪", "Log Channel Connected", [
+            ("🤖", "Log bot", name),
+            ("📣", "Status", "Operational updates will appear here"),
+        ]),
+        channel=channel, token=token,
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=f"{name} could not post: {error}. Add it as an admin of the channel.")
+    return {"message": f"Test message sent by {name}."}
+
 #----- Download the raw log file (was /log document)
 async def download_logs_api():
     path = os.path.abspath(LOG_FILE)
@@ -2898,6 +2943,12 @@ async def _perform_restart(delay: float = 1.0) -> None:
             return_exceptions=True,
         )
         LOGGER.info("Web-triggered restart: task progress checkpointed.")
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_service_event("restarting", version=__version__, detail="Restart requested from dashboard")
+            await log_channel.flush(timeout=6)
+        except Exception:
+            pass
     except Exception as exc:
         LOGGER.warning("Restart progress checkpoint was incomplete: %s", exc)
     try:

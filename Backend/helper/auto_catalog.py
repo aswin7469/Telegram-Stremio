@@ -19,10 +19,19 @@ _catalog_sync_gate.set()
 
 
 def set_catalog_sync_paused(paused: bool) -> None:
+    was_paused = not _catalog_sync_gate.is_set()
     if paused:
         _catalog_sync_gate.clear()
     else:
         _catalog_sync_gate.set()
+    if bool(paused) != was_paused and _auto_sync_lock.locked():
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("pause" if paused else "resume", "Catalogue Sync", [
+                ("ℹ️", "Reason", "Viewer online" if paused else "Five-minute offline window elapsed"),
+            ], emoji="🗂️")
+        except Exception:
+            pass
 
 #----- User can choose exactly which auto catalogs are enabled.
 AUTO_CATALOG_DEFINITIONS = [
@@ -734,6 +743,11 @@ async def run_auto_catalog_sync(db, *, force: bool = False, force_refresh: bool 
             "tagged": 0,
             "catalogs": 0,
         })
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("start", "Catalogue Sync", emoji="🗂️")
+        except Exception:
+            pass
 
         catalog_items: Dict[str, List[dict]] = {}
         scanned = 0
@@ -761,6 +775,11 @@ async def run_auto_catalog_sync(db, *, force: bool = False, force_refresh: bool 
             }
             await _write_status(db, summary)
             LOGGER.info(f"Auto catalog sync skipped: {summary}")
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("finish", "Catalogue Sync", [("ℹ️", "Result", "Skipped — no catalog selection")], emoji="🗂️")
+            except Exception:
+                pass
             return summary
 
         if not tmdb_api_key():
@@ -843,6 +862,15 @@ async def run_auto_catalog_sync(db, *, force: bool = False, force_refresh: bool 
             }
             await _write_status(db, summary)
             LOGGER.info(f"Auto catalog sync complete: {summary}")
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("finish", "Catalogue Sync", [
+                    ("📚", "Scanned", scanned),
+                    ("🏷️", "Tagged", tagged),
+                    ("🗂️", "Catalogues", len(catalog_items)),
+                ], emoji="🗂️")
+            except Exception:
+                pass
             return summary
         except Exception as exc:
             finished_at = datetime.utcnow()
@@ -861,6 +889,11 @@ async def run_auto_catalog_sync(db, *, force: bool = False, force_refresh: bool 
             }
             await _write_status(db, summary)
             LOGGER.error(f"Auto catalog sync failed: {summary}")
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("error", "Catalogue Sync", [("⚠️", "Error", str(exc)[:250])], emoji="🗂️")
+            except Exception:
+                pass
             raise
 
 

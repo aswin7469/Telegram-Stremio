@@ -46,6 +46,51 @@ _pool: ContextVar = ContextVar("pool", default=None)
 _title_cache = BoundedDict(2000)
 _TITLE_CACHE_TTL = 300
 
+_STREAM_LOG_SEEN: dict[tuple[str, str], float] = {}
+_STREAM_LOG_COOLDOWN = 900
+
+
+async def _log_live_stream_start(request: Request, token: str, token_data: dict, stream_id_hash: str, file_name: str) -> None:
+    """Emit one operational log per viewer/title within a 15-minute playback window."""
+    try:
+        from Backend.helper import log_channel
+        if not log_channel.enabled():
+            return
+        now = time.monotonic()
+        key = (str(token), str(stream_id_hash))
+        if now - _STREAM_LOG_SEEN.get(key, -1e9) < _STREAM_LOG_COOLDOWN:
+            return
+        if len(_STREAM_LOG_SEEN) > 5000:
+            for old_key, seen_at in list(_STREAM_LOG_SEEN.items()):
+                if now - seen_at > _STREAM_LOG_COOLDOWN:
+                    _STREAM_LOG_SEEN.pop(old_key, None)
+        _STREAM_LOG_SEEN[key] = now
+
+        data = token_data or {}
+        user_id = data.get("user_id")
+        plan = "Admin" if data.get("is_admin") else "Token"
+        if user_id:
+            try:
+                user = await db.get_user(user_id)
+                if db.is_subscription_active(user):
+                    plan = "Subscriber"
+                elif data.get("subscription_exempt"):
+                    plan = "Never expires"
+            except Exception:
+                pass
+        title = await _lookup_title(stream_id_hash, unquote(file_name or "")) or file_name or "Unknown title"
+        log_channel.log_stream_start(
+            user=data.get("name") or "Unknown",
+            user_id=user_id,
+            title=title,
+            file_name=file_name or title,
+            ip=client_ip_from(request),
+            device=(request.headers.get("user-agent") or "Unknown client")[:100],
+            plan=plan,
+        )
+    except Exception as exc:
+        LOGGER.debug("[LogChannel] live stream start log failed: %s", exc)
+
 
 #----- Recursively convert non-JSON-native containers to serializable forms
 def make_json_safe(obj):
@@ -405,6 +450,7 @@ async def stream_handler(request: Request, token: str, id: str, name: str, token
             client_ip_from(request),
             request.headers.get("user-agent", ""),
         ))
+        asyncio.create_task(_log_live_stream_start(request, token, token_data or {}, id, name))
 
     if decoded.get("global"):
         if decoded.get("zip"):

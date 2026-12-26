@@ -21,10 +21,23 @@ class DeadLinkChecker:
         self._resume.set()
 
     def pause_for_online(self) -> None:
+        if self._resume.is_set():
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("pause", "Dead Link Checker", [("ℹ️", "Reason", "Viewer online")], emoji="🔗")
+            except Exception:
+                pass
         self._resume.clear()
 
     def resume_after_offline(self) -> None:
+        was_paused = not self._resume.is_set()
         self._resume.set()
+        if was_paused:
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("resume", "Dead Link Checker", [("⏱️", "Reason", "Five-minute offline window elapsed")], emoji="🔗")
+            except Exception:
+                pass
 
     async def start(self):
         if self.is_running:
@@ -40,6 +53,11 @@ class DeadLinkChecker:
             await self._resume.wait()
             try:
                 LOGGER.info("Starting Dead Link Checker scan...")
+                try:
+                    from Backend.helper import log_channel
+                    log_channel.log_task("start", "Dead Link Checker", emoji="🔗")
+                except Exception:
+                    pass
                 from Backend.helper.cleanup_alerts import task_started
                 task_started("dead_links")
                 await self._scan_all_media()
@@ -47,7 +65,17 @@ class DeadLinkChecker:
                 from Backend.helper.scan_manager import low_quality_manager
                 from Backend.helper.cleanup_alerts import task_completed
                 await task_completed("dead_links", self.db, low_quality_manager)
+                try:
+                    from Backend.helper import log_channel
+                    log_channel.log_task("finish", "Dead Link Checker", emoji="🔗")
+                except Exception:
+                    pass
             except Exception as e:
+                try:
+                    from Backend.helper import log_channel
+                    log_channel.log_task("error", "Dead Link Checker", [("⚠️", "Error", str(e)[:250])], emoji="🔗")
+                except Exception:
+                    pass
                 LOGGER.error(f"Error in Dead Link Checker loop: {e}")
 
             await asyncio.sleep(self.check_interval_seconds)

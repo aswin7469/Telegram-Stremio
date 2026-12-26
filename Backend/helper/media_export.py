@@ -31,13 +31,23 @@ _history_index_ready = False
 
 def set_activity_paused(paused: bool) -> None:
     global _activity_pause_requested
-    _activity_pause_requested = bool(paused)
+    paused = bool(paused)
+    changed = paused != _activity_pause_requested
+    _activity_pause_requested = paused
     if _activity_pause_requested:
         _activity_event.clear()
     else:
         _activity_event.set()
     if _state.get("running"):
         _state["status"] = "paused" if (_activity_pause_requested or _manual_pause_requested) else "running"
+    if changed and _state.get("running"):
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("pause" if paused else "resume", "Media Export", [
+                ("ℹ️", "Reason", "Viewer online" if paused else "Five-minute offline window elapsed"),
+            ], emoji="📤")
+        except Exception:
+            pass
 
 
 async def _wait_for_export_resume() -> None:
@@ -435,6 +445,15 @@ async def _run_export(channels: list[dict], cleanup: bool, mode: str):
     finally:
         _state["running"] = False
         _state["current"] = ""
+        try:
+            from Backend.helper import log_channel
+            event = "cancel" if _state.get("status") == "cancelled" else "finish" if _state.get("status") == "completed" else "error" if _state.get("status") == "error" else "pause"
+            log_channel.log_task(event, "Media Export", [
+                ("📤", "Exported", _state.get("sent", 0)),
+                ("⚠️", "Failed", _state.get("failed", 0)),
+            ], emoji="📤")
+        except Exception:
+            pass
         if _activity_pause_requested:
             _activity_event.clear()
         else:
@@ -459,6 +478,14 @@ async def start(cleanup: bool, mode: str = "incremental") -> dict:
                    "total": 0, "done": 0, "sent": 0, "failed": 0, "skipped": 0,
                    "already_exported": 0, "current": "Preparing media list…", "errors": [], "error": ""})
     _state["task"] = asyncio.create_task(_run_export(channels, cleanup, mode))
+    try:
+        from Backend.helper import log_channel
+        log_channel.log_task("start", "Media Export", [
+            ("📤", "Channels", len(channels)),
+            ("⚙️", "Mode", mode),
+        ], emoji="📤")
+    except Exception:
+        pass
     return {"status": "started", "mode": mode, "channels": len(channels)}
 
 
@@ -471,6 +498,11 @@ async def pause() -> dict:
         _pause_event.clear()
     _state["status"] = "paused"
     _state["current"] = "Paused — the current file may finish before workers stop."
+    try:
+        from Backend.helper import log_channel
+        log_channel.log_task("pause", "Media Export", emoji="📤")
+    except Exception:
+        pass
     return {"status": "paused"}
 
 
@@ -483,6 +515,11 @@ async def resume() -> dict:
         _pause_event.set()
     _state["status"] = "paused" if _activity_pause_requested else "running"
     _state["current"] = "Waiting for viewers to leave…" if _activity_pause_requested else "Resuming export…"
+    try:
+        from Backend.helper import log_channel
+        log_channel.log_task("resume", "Media Export", emoji="📤")
+    except Exception:
+        pass
     return {"status": _state["status"]}
 
 
@@ -496,6 +533,11 @@ async def cancel() -> dict:
     _activity_event.set()
     _state["status"] = "cancelling"
     _state["current"] = "Cancelling after any in-flight Telegram send finishes…"
+    try:
+        from Backend.helper import log_channel
+        log_channel.log_task("cancel", "Media Export", emoji="📤")
+    except Exception:
+        pass
     return {"status": "cancelling"}
 
 

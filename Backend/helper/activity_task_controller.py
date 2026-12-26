@@ -17,6 +17,14 @@ async def monitor_viewer_activity(link_checker, poll_seconds: int = 15, offline_
     offline_since = None
 
     def pause_all() -> None:
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("pause", "Maintenance Tasks", [
+                ("👥", "Online viewers", online_count),
+                ("ℹ️", "Reason", "Automatic pause while a viewer is online"),
+            ], emoji="⏸️")
+        except Exception:
+            pass
         scan_manager.pause_for_online()
         low_quality_manager.pause_for_online()
         media_import_manager.pause_for_online()
@@ -25,6 +33,13 @@ async def monitor_viewer_activity(link_checker, poll_seconds: int = 15, offline_
         set_catalog_sync_paused(True)
 
     def resume_all() -> None:
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("resume", "Maintenance Tasks", [
+                ("⏱️", "Offline grace", f"{offline_grace_seconds // 60} minutes"),
+            ], emoji="▶️")
+        except Exception:
+            pass
         scan_manager.resume_after_offline()
         low_quality_manager.resume_after_offline()
         media_import_manager.resume_after_offline()

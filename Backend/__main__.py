@@ -100,6 +100,11 @@ async def start_services():
 
         LOGGER.info('Initializing Telegram-Stremio Web Server...')
         await restart_notification()
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_service_event("online", version=__version__)
+        except Exception:
+            pass
         loop.create_task(server.serve())
         loop.create_task(ping())
 
@@ -124,6 +129,13 @@ async def start_services():
 async def stop_services():
     try:
         LOGGER.info("Stopping services...")
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_service_event("offline", version=__version__)
+            await log_channel.flush(timeout=3)
+            await log_channel.stop()
+        except Exception:
+            pass
 
         pending_tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
         for task in pending_tasks:

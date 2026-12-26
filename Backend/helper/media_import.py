@@ -85,6 +85,11 @@ class MediaImportManager:
             return
         self._restart_requested = True
         self.state["resume_on_boot"] = True
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("pause", "Media Import", [("ℹ️", "Reason", "Application restart checkpoint")], emoji="📥")
+        except Exception:
+            pass
         self._restart_checkpoint.clear()
         self._resume.clear()
         try:
@@ -94,12 +99,25 @@ class MediaImportManager:
         await self._persist()
 
     def pause_for_online(self) -> None:
+        if not self._activity_paused and self._task and not self._task.done() and self.state.get("status") == "running":
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("pause", "Media Import", [("ℹ️", "Reason", "Viewer online")], emoji="📥")
+            except Exception:
+                pass
         self._activity_paused = True
         self._activity_gate.clear()
 
     def resume_after_offline(self) -> None:
+        was_paused = self._activity_paused
         self._activity_paused = False
         self._activity_gate.set()
+        if was_paused and self._task and not self._task.done() and self.state.get("status") == "running":
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("resume", "Media Import", [("⏱️", "Reason", "Five-minute offline window elapsed")], emoji="📥")
+            except Exception:
+                pass
 
     def get_status(self) -> dict:
         return {
@@ -131,6 +149,15 @@ class MediaImportManager:
         self._resume.set()
         await self._persist()
         self._task = asyncio.create_task(self._run())
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("start", "Media Import", [
+                ("📥", "Source", source_channel),
+                ("📤", "Destination", destination_channel),
+                ("🆔", "Range", f"{start_id}–{end_id}" if start_id is not None else "Full history"),
+            ], emoji="📥")
+        except Exception:
+            pass
         return {"ok": True, "status": self.get_status()}
 
     async def pause(self) -> dict:
@@ -139,6 +166,11 @@ class MediaImportManager:
         self._resume.clear()
         self.state["status"] = "paused"
         await self._persist()
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("pause", "Media Import", emoji="📥")
+        except Exception:
+            pass
         return {"ok": True, "status": self.get_status()}
 
     async def resume(self) -> dict:
@@ -147,6 +179,11 @@ class MediaImportManager:
         self.state["status"] = "running"
         self._resume.set()
         await self._persist()
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("resume", "Media Import", emoji="📥")
+        except Exception:
+            pass
         return {"ok": True, "status": self.get_status()}
 
     async def cancel(self) -> dict:
@@ -156,6 +193,11 @@ class MediaImportManager:
         self._resume.set()
         self._activity_gate.set()
         await self._persist()
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("cancel", "Media Import", emoji="📥")
+        except Exception:
+            pass
         return {"ok": True, "message": "Stop requested."}
 
     @staticmethod
@@ -283,6 +325,17 @@ class MediaImportManager:
             else:
                 self._activity_gate.set()
             await self._persist()
+            if self.state.get("status") in {"completed", "cancelled", "error"}:
+                try:
+                    from Backend.helper import log_channel
+                    event = "cancel" if self.state["status"] == "cancelled" else "finish" if self.state["status"] == "completed" else "error"
+                    log_channel.log_task(event, "Media Import", [
+                        ("📨", "Forwarded", self.state.get("forwarded", 0)),
+                        ("📚", "Indexed", self.state.get("indexed", 0)),
+                        ("⚠️", "Failed", self.state.get("failed", 0)),
+                    ], emoji="📥")
+                except Exception:
+                    pass
             LOGGER.info(
                 "[MediaImport] %s: scanned=%s forwarded=%s indexed=%s failed=%s last_message_id=%s",
                 self.state["status"], self.state["scanned"], self.state["forwarded"],

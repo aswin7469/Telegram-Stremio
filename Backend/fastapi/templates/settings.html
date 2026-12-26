@@ -999,6 +999,35 @@ document.addEventListener('DOMContentLoaded', sessLoadStatus);
 </div>
 
 
+<!-- ── Operational Log Channel ─────────────────────────────────────── -->
+<div class="settings-card">
+    <h2><i class="fa-solid fa-clipboard-list"></i> Log Channel</h2>
+    <p style="font-size:0.78rem;color:var(--text-sec);margin-bottom:0.9rem">
+        A separate bot posts operational updates here when the service restarts, a viewer starts playback,
+        or a task starts, finishes, pauses, resumes, or is cancelled. Per-file live-ingestion messages are
+        intentionally not sent. Create a bot with @BotFather, add it as an <strong>administrator</strong>
+        of the channel, then enter its channel ID and token.
+    </p>
+    <label class="s-label" for="log_channel">LOG CHANNEL ID</label>
+    <input type="text" id="log_channel" class="s-input"
+           value="{{ settings.log_channel or '' }}" placeholder="-1001234567890 or @channelname"
+           autocomplete="off" spellcheck="false">
+    <label class="s-label" for="log_bot_token" style="margin-top:1rem">LOG BOT TOKEN</label>
+    <input type="password" id="log_bot_token" class="s-input"
+           placeholder="{% if settings.log_bot_token %}Saved — leave blank to keep{% else %}123456:ABC-DEF…{% endif %}"
+           autocomplete="new-password" spellcheck="false">
+    <div style="display:flex;gap:.5rem;margin-top:.75rem;flex-wrap:wrap">
+        <button type="button" class="sess-btn primary" id="log-test-btn" onclick="testLogChannel()">
+            <i class="fa-solid fa-paper-plane"></i> Send test message
+        </button>
+        <button type="button" class="sess-btn danger" id="log-clear-btn" onclick="clearLogBot()"
+                style="{% if not settings.log_bot_token %}display:none{% endif %}">
+            <i class="fa-solid fa-trash"></i> Remove bot token
+        </button>
+    </div>
+</div>
+
+
     <!-- ── Ingested media caption cleanup ─────────────────────────────── -->
     <div class="settings-card">
         <h2><i class="fa-solid fa-broom"></i> Ingested Media Cleanup</h2>
@@ -1850,6 +1879,36 @@ function toggleWebdavPwdVisibility() {
     }
 }
 
+async function testLogChannel() {
+    const btn = document.getElementById('log-test-btn');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch('/api/admin/settings/log-channel/test', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                log_channel: document.getElementById('log_channel').value.trim(),
+                log_bot_token: document.getElementById('log_bot_token').value.trim(),
+            }),
+        });
+        const data = await res.json();
+        showToast(res.ok ? data.message : (data.detail || 'Test failed'), res.ok ? 'success' : 'error', 'Log channel');
+    } catch (e) { showToast('Network error.', 'error', 'Log channel'); }
+    finally { if (btn) btn.disabled = false; }
+}
+
+async function clearLogBot() {
+    if (!confirm('Remove the log bot token? Operational logging will stop until a new token is saved.')) return;
+    try {
+        const res = await fetch('/api/admin/settings', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ log_bot_token_clear: true }),
+        });
+        const data = await res.json();
+        showToast(res.ok ? 'Log bot token removed.' : (data.detail || 'Failed'), res.ok ? 'success' : 'error', 'Log channel');
+        if (res.ok) await refreshSettingsFromServer();
+    } catch (e) { showToast('Network error.', 'error', 'Log channel'); }
+}
+
 async function saveSettings() {
     const btn   = document.getElementById('save-btn');
     const label = document.getElementById('save-label');
@@ -1950,6 +2009,8 @@ async function saveSettings() {
         cleanup_captions:               document.getElementById('cleanup_captions').checked,
         announcement_channel:          (function(){const el=document.getElementById('announcement_channel');return el.dataset.id||extractChannelId(el.value.trim());})(),
         announcement_poster_provider:   document.getElementById('announcement_poster_provider').value,
+        log_channel:                    document.getElementById('log_channel').value.trim(),
+        log_bot_token:                  document.getElementById('log_bot_token').value.trim(),
         skip_channel:                  (function(){const el=document.getElementById('skip_channel');return el.dataset.id||extractChannelId(el.value.trim());})(),
         delete_on_metadata_fail:       document.getElementById('delete_on_metadata_fail').checked,
         low_quality_upload_mode:       document.getElementById('low_quality_upload_mode').value,
@@ -2081,6 +2142,15 @@ function renderSettings(s) {
     if (dsEl) dsEl.checked = s.default_streaming === 'userbot';
     document.getElementById('announce_new_content').checked = !!s.announce_new_content;
     document.getElementById('delete_on_metadata_fail').checked = !!s.delete_on_metadata_fail;
+    const logChannel = document.getElementById('log_channel');
+    if (logChannel) logChannel.value = s.log_channel || '';
+    const logToken = document.getElementById('log_bot_token');
+    if (logToken) {
+        logToken.value = '';
+        logToken.placeholder = s.log_bot_token_set ? 'Saved — leave blank to keep' : '123456:ABC-DEF…';
+    }
+    const logClear = document.getElementById('log-clear-btn');
+    if (logClear) logClear.style.display = s.log_bot_token_set ? '' : 'none';
     document.getElementById('low_quality_upload_mode').value =
         ['skip', 'skip_notify'].includes(s.low_quality_upload_mode) ? s.low_quality_upload_mode : 'off';
     document.getElementById('low_quality_auto_replace').checked = !!s.low_quality_auto_replace;

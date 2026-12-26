@@ -139,6 +139,7 @@ from Backend.fastapi.routes.api_routes import (
     update_media_api,
     update_request_api,
     update_settings_api,
+    test_log_channel_api,
     update_subscription_plan_api,
     update_token_cf_api,
     update_token_limits_api,
@@ -792,6 +793,11 @@ async def get_settings(_: bool = Depends(require_auth)):
 @app.put("/api/admin/settings")
 async def update_settings(payload: dict, _: bool = Depends(require_auth)):
     return await update_settings_api(payload)
+
+
+@app.post("/api/admin/settings/log-channel/test")
+async def admin_log_channel_test(payload: dict, _: bool = Depends(require_auth)):
+    return await test_log_channel_api(payload)
 
 
 @app.post("/api/admin/settings/formatter-preview")

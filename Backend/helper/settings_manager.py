@@ -66,6 +66,8 @@ _DEFAULTS: Dict[str, Any] = {
     "announce_new_content": False,
     "announcement_channel": "",
     "announcement_poster_provider": "listing",
+    "log_channel": "",
+    "log_bot_token": "",
     "cleanup_captions": False,
     "skip_channel": "",
     "delete_on_metadata_fail": False,
@@ -244,6 +246,14 @@ class Settings:
     @property
     def announcement_channel(self) -> str:
         return str(self._d.get("announcement_channel") or "").strip()
+
+    @property
+    def log_channel(self) -> str:
+        return str(self._d.get("log_channel") or "").strip()
+
+    @property
+    def log_bot_token(self) -> str:
+        return str(self._d.get("log_bot_token") or "").strip()
 
     @property
     def announcement_poster_provider(self) -> str:

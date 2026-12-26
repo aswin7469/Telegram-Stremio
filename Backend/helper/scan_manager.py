@@ -93,12 +93,25 @@ class ScanManager:
         self.state: Dict[str, Any] = self._blank_state()
 
     def pause_for_online(self) -> None:
+        if not self._online_paused and self.state.get("status") == "running":
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("pause", "Channel Scan", [("ℹ️", "Reason", "Viewer online")], emoji="📡")
+            except Exception:
+                pass
         self._online_paused = True
         self._online_gate.clear()
 
     def resume_after_offline(self) -> None:
+        was_paused = self._online_paused
         self._online_paused = False
         self._online_gate.set()
+        if was_paused and self.state.get("status") == "running":
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("resume", "Channel Scan", [("⏱️", "Reason", "Five-minute offline window elapsed")], emoji="📡")
+            except Exception:
+                pass
 
     async def checkpoint_for_restart(self) -> None:
         task = self._task
@@ -331,6 +344,14 @@ class ScanManager:
             await self._persist()
 
             self._task = asyncio.create_task(self._run(client))
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("start", "Channel Scan", [
+                    ("📡", "Channels", len(channels)),
+                    ("🆔", "Range", f"{start_id}–{end_id}" if start_id is not None else "Saved cursor to latest"),
+                ], emoji="📡")
+            except Exception:
+                pass
             return {"ok": True, "message": f"{'Rescan' if mode == 'rescan' else 'Scan'} started.",
                     "status": self.get_status()}
 
@@ -339,6 +360,11 @@ class ScanManager:
             return {"ok": False, "message": "No scan is currently running."}
         self._cancel = True
         self._online_gate.set()
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("cancel", "Channel Scan", emoji="📡")
+        except Exception:
+            pass
         return {"ok": True, "message": "Stop requested — the scan will pause after the current batch."}
 
     async def _run(self, client) -> None:
@@ -398,6 +424,18 @@ class ScanManager:
                 self._online_gate.set()
             if self._restart_requested:
                 self._restart_checkpoint.set()
+            try:
+                from Backend.helper import log_channel
+                event = "pause" if self._restart_requested else (
+                    "cancel" if self.state.get("status") == "cancelled" else
+                    "finish" if self.state.get("status") == "completed" else "error"
+                )
+                log_channel.log_task(event, "Channel Scan", [
+                    ("📊", "Processed", self.state.get("counters", {}).get("processed", 0)),
+                    ("📚", "Indexed", self.state.get("counters", {}).get("indexed", 0)),
+                ], emoji="📡")
+            except Exception:
+                pass
 
     async def _scan_channel(self, client, chat_id: int, ch_key: str) -> bool:
         s = self.state
@@ -767,12 +805,22 @@ class DbCheckManager:
             self.state["started_at"] = _now()
             self._cancel = False
             self._task = asyncio.create_task(self._run(client))
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("start", "DB Check", emoji="🩺")
+            except Exception:
+                pass
             return {"ok": True, "message": "DB check started.", "status": self.get_status()}
 
     async def cancel(self) -> Dict[str, Any]:
         if self.state["status"] != "running":
             return {"ok": False, "message": "No DB check is currently running."}
         self._cancel = True
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("cancel", "DB Check", emoji="🩺")
+        except Exception:
+            pass
         return {"ok": True, "message": "Stop requested — finishing the current batch."}
 
     #----- ── Single-message check ───────────────────────────────────────────────────
@@ -901,6 +949,16 @@ class DbCheckManager:
             s["error"] = str(e)
             s["finished_at"] = _now()
             LOGGER.error(f"[DbCheck] Error: {e}")
+        finally:
+            try:
+                from Backend.helper import log_channel
+                event = "cancel" if s["status"] == "cancelled" else "finish" if s["status"] == "completed" else "error"
+                log_channel.log_task(event, "DB Check", [
+                    ("🔎", "Checked", s.get("checked", 0)),
+                    ("⚠️", "Dead links", s.get("dead", 0)),
+                ], emoji="🩺")
+            except Exception:
+                pass
 
     #----- ── Purge ────────────────────────────────────────────────────────────────────
     async def purge(self, stream_ids: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -1019,12 +1077,22 @@ class DuplicateManager:
             except Exception:
                 pass
             self._task = asyncio.create_task(self._run())
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("start", "Duplicate Scan", emoji="👯")
+            except Exception:
+                pass
             return {"ok": True, "message": "Duplicate scan started.", "status": self.get_status()}
 
     async def cancel(self) -> Dict[str, Any]:
         if self.state["status"] != "running":
             return {"ok": False, "message": "No duplicate scan is currently running."}
         self._cancel = True
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("cancel", "Duplicate Scan", emoji="👯")
+        except Exception:
+            pass
         return {"ok": True, "message": "Stop requested."}
 
     #----- Group a telegram list by (quality, name, size); record groups with 2+ entries
@@ -1091,6 +1159,16 @@ class DuplicateManager:
             s["error"] = str(e)
             s["finished_at"] = _now()
             LOGGER.error(f"[Duplicates] Error: {e}")
+        finally:
+            try:
+                from Backend.helper import log_channel
+                event = "cancel" if s["status"] == "cancelled" else "finish" if s["status"] == "completed" else "error"
+                log_channel.log_task(event, "Duplicate Scan", [
+                    ("👯", "Groups", len(s.get("groups", []))),
+                    ("🗑️", "Redundant files", s.get("duplicate_count", 0)),
+                ], emoji="👯")
+            except Exception:
+                pass
 
     #----- Delete duplicates: explicit ids, or (delete_all) keep the newest per group.
     #----- Runs in the background so the UI can poll deletion progress.
@@ -1114,6 +1192,11 @@ class DuplicateManager:
             self.state["purge_started_at"] = _now()
             self.state["purge_finished_at"] = 0.0
             self._purge_task = asyncio.create_task(self._run_purge(ids))
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("start", "Duplicate Removal", [("🗑️", "Selected", len(ids))], emoji="🧹")
+            except Exception:
+                pass
             return {"ok": True, "message": f"Removing {len(ids)} duplicate(s)…",
                     "total": len(ids), "status": self.get_status()}
 
@@ -1158,6 +1241,15 @@ class DuplicateManager:
             LOGGER.error(f"[Duplicates] cleanup error: {e}")
         finally:
             s["purge_finished_at"] = _now()
+            try:
+                from Backend.helper import log_channel
+                event = "finish" if s.get("purge_status") == "completed" else "error"
+                log_channel.log_task(event, "Duplicate Removal", [
+                    ("🗑️", "Removed", purged),
+                    ("⚠️", "Status", s.get("purge_status")),
+                ], emoji="🧹")
+            except Exception:
+                pass
 
 
 #----- Telegram message link of a stored quality id (first part for split/zip ids), or "" if not decodable
@@ -1186,12 +1278,25 @@ class LowQualityManager:
         self.state: Dict[str, Any] = self._blank_state()
 
     def pause_for_online(self) -> None:
+        if not self._online_paused and self.state.get("status") == "running":
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("pause", "Low-Quality Scan", [("ℹ️", "Reason", "Viewer online")], emoji="🧹")
+            except Exception:
+                pass
         self._online_paused = True
         self._online_gate.clear()
 
     def resume_after_offline(self) -> None:
+        was_paused = self._online_paused
         self._online_paused = False
         self._online_gate.set()
+        if was_paused and self.state.get("status") == "running":
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("resume", "Low-Quality Scan", [("⏱️", "Reason", "Five-minute offline window elapsed")], emoji="🧹")
+            except Exception:
+                pass
 
     @staticmethod
     def _blank_state() -> Dict[str, Any]:
@@ -1255,6 +1360,11 @@ class LowQualityManager:
             except Exception:
                 pass
             self._task = asyncio.create_task(self._run())
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("start", "Low-Quality Scan", emoji="🧹")
+            except Exception:
+                pass
             return {"ok": True, "message": "Low-quality scan started.", "status": self.get_status()}
 
     async def cancel(self) -> Dict[str, Any]:
@@ -1262,6 +1372,11 @@ class LowQualityManager:
             return {"ok": False, "message": "No low-quality scan is currently running."}
         self._cancel = True
         self._online_gate.set()
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_task("cancel", "Low-Quality Scan", emoji="🧹")
+        except Exception:
+            pass
         return {"ok": True, "message": "Stop requested."}
 
     async def auto_loop(self, interval_hours: float = 24) -> None:
@@ -1366,6 +1481,14 @@ class LowQualityManager:
                 self._online_gate.clear()
             else:
                 self._online_gate.set()
+            try:
+                from Backend.helper import log_channel
+                event = "cancel" if s["status"] == "cancelled" else "finish" if s["status"] == "completed" else "error"
+                log_channel.log_task(event, "Low-Quality Scan", [
+                    ("📄", "Findings", len(s.get("entries", []))),
+                ], emoji="🧹")
+            except Exception:
+                pass
 
     #----- Delete the selected entries in the background; delete_file also removes the Telegram message
     async def purge(self, stream_ids: Optional[List[str]], delete_file: bool = False) -> Dict[str, Any]:
@@ -1385,6 +1508,11 @@ class LowQualityManager:
             self.state["purge_started_at"] = _now()
             self.state["purge_finished_at"] = 0.0
             self._purge_task = asyncio.create_task(self._run_purge(ids, bool(delete_file)))
+            try:
+                from Backend.helper import log_channel
+                log_channel.log_task("start", "Low-Quality Cleanup", [("🗑️", "Selected", len(ids))], emoji="🧹")
+            except Exception:
+                pass
             return {"ok": True, "message": f"Removing {len(ids)} low-quality file(s)…",
                     "total": len(ids), "status": self.get_status()}
 
@@ -1427,6 +1555,15 @@ class LowQualityManager:
             LOGGER.error(f"[LowQuality] cleanup error: {e}")
         finally:
             s["purge_finished_at"] = _now()
+            try:
+                from Backend.helper import log_channel
+                event = "finish" if s.get("purge_status") == "completed" else "error"
+                log_channel.log_task(event, "Low-Quality Cleanup", [
+                    ("🗑️", "Removed", s.get("purged", 0)),
+                    ("⚠️", "Status", s.get("purge_status")),
+                ], emoji="🧹")
+            except Exception:
+                pass
 
 
 #----- ── Singletons ──────────────────────────────────────────────────────────────
