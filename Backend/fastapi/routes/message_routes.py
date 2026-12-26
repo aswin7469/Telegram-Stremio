@@ -124,3 +124,34 @@ async def broadcast_stream_activity(_: bool = Depends(require_auth)):
             "user_name": row.get("user_name") or user.get("user_name") or "Common",
         })
     return {"streams": rows}
+
+
+@router.get("/api/admin/access/broadcast/listings")
+async def broadcast_stream_listings(_: bool = Depends(require_auth)):
+    collection = db.dbs["tracking"]["broadcast_stream_messages"]
+    token_docs = await db.get_all_api_tokens()
+    names = {
+        int(doc["user_id"]): (doc.get("name") or f"User {doc['user_id']}")
+        for doc in token_docs if doc.get("user_id") is not None
+    }
+    rows = []
+    cursor = collection.find({"active": {"$ne": False}}).sort("created_at", -1).limit(200)
+    async for doc in cursor:
+        uid = doc.get("user_id")
+        rows.append({
+            "id": str(doc.get("_id")),
+            "scope": doc.get("scope") or ("common" if uid is None else "user"),
+            "user_id": uid,
+            "user_name": names.get(int(uid), f"User {uid}") if uid is not None else "Common — all users",
+            "text": doc.get("text") or "",
+            "created_at": doc.get("created_at").isoformat() if doc.get("created_at") else None,
+        })
+    return {"messages": rows}
+
+
+@router.delete("/api/admin/access/broadcast/listings/{message_id}")
+async def delete_broadcast_stream_listing(message_id: str, _: bool = Depends(require_auth)):
+    result = await db.dbs["tracking"]["broadcast_stream_messages"].delete_one({"_id": message_id})
+    if not result.deleted_count:
+        raise HTTPException(status_code=404, detail="Stream listing message not found.")
+    return {"status": "deleted"}
