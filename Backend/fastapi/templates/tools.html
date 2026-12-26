@@ -2060,7 +2060,7 @@ let exChannels = [];
 let exTotals = {};
 let exRunning = false;
 let taskSessionAvailable = false;
-const EX_TYPES = [['anime', 'Anime'], ['movies', 'Movies'], ['series', 'Series']];
+const EX_TYPES = [['360p','360p'],['480p','480p'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['2160p','2160p'],['other','Other']];
 
 function exFmtDate(v) { try { return v ? new Date(v).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) : ''; } catch (e) { return ''; } }
 function exMarksHTML(ch) {
@@ -2082,10 +2082,10 @@ function exMarksHTML(ch) {
 function renderExportChannels() {
     const box = document.getElementById('ex-channels');
     if (!box) return;
-    if (!exChannels.length) { box.innerHTML = '<p class="hint">No destination channels yet. Paste a channel ID below and tick the types it should receive.</p>'; return; }
+    if (!exChannels.length) { box.innerHTML = '<p class="hint">No destination channels yet. Paste a channel ID below and select the resolutions it should receive.</p>'; return; }
     box.innerHTML = exChannels.map(ch => {
         const toggles = EX_TYPES.map(([key, label]) => `
-            <label class="ex-type ${ch[key] ? 'is-on' : ''} ${exRunning ? 'is-locked' : ''}" title="Send ${label.toLowerCase()} titles to this channel">
+            <label class="ex-type ${ch[key] ? 'is-on' : ''} ${exRunning ? 'is-locked' : ''}" title="Send ${label} media to this channel">
                 <input type="checkbox" data-type="${key}" ${ch[key] ? 'checked' : ''} ${exRunning ? 'disabled' : ''} onchange="exToggleType(this)"><span>${label}</span>
             </label>`).join('');
         const name = ch.title ? `${escapeHtml(ch.title)}<small>${escapeHtml(ch.id)}</small>` : escapeHtml(ch.id);
@@ -2109,7 +2109,7 @@ async function loadExportChannels() {
     } catch (e) { const box = document.getElementById('ex-channels'); if (box) box.innerHTML = `<p class="hint" style="color:#ef4444">${escapeHtml(e.message)}</p>`; }
 }
 async function saveExportChannels() {
-    const channels = exChannels.map(c => ({ id: c.id, anime: !!c.anime, movies: !!c.movies, series: !!c.series }));
+    const channels = exChannels.map(c => ({ id: c.id, resolutions: EX_TYPES.filter(([key]) => c[key]).map(([key]) => key) }));
     try {
         const res = await fetch('/api/admin/tools/export/channels', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({channels}) });
         const data = await res.json();
@@ -2301,8 +2301,8 @@ async function exportAddBots(onlyId) {
     } finally { button.disabled = false; }
 }
 async function startMediaExport(mode = 'incremental', isSync = false) {
-    const active = exChannels.filter(c => c.anime || c.movies || c.series);
-    if (!active.length) { showToast('Add a channel and tick Anime, Movies or Series on it first.', 'error', 'Export'); return; }
+    const active = exChannels.filter(c => EX_TYPES.some(([key]) => c[key]));
+    if (!active.length) { showToast('Add a channel and select at least one resolution first.', 'error', 'Export'); return; }
     const full = mode === 'full';
     const summary = active.map(c => `${c.title || c.id}: ${EX_TYPES.filter(([k]) => c[k]).map(([, l]) => l).join(' + ')}`).join('\n');
     const prompt = (full

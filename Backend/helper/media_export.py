@@ -9,10 +9,11 @@ from pyrogram.errors import FloodWait
 from Backend import db
 from Backend.logger import LOGGER
 from Backend.helper.encrypt import decode_string
+from Backend.helper.resolution_policy import RESOLUTIONS
 import Backend.pyrofork.bot as botmod
 
 
-CATEGORIES = ("anime", "movies", "series")
+CATEGORIES = tuple(RESOLUTIONS)
 
 _state: dict[str, Any] = {
     "running": False, "status": "idle", "mode": "", "destination": None,
@@ -103,19 +104,20 @@ async def _quality_refs(quality: dict) -> list[dict]:
 
 
 def _category_filter(media_type: str, types: set[str]) -> dict | None:
-    """Mongo filter selecting the titles of ``media_type`` that belong to ``types``.
+    """Export all title types, then filter individual file variants by resolution."""
+    return {}
 
-    Returns None when none of the selected categories can live in that collection.
-    """
-    plain = "movies" if media_type == "movie" else "series"
-    want_plain, want_anime = plain in types, "anime" in types
-    if want_plain and want_anime:
-        return {}
-    if want_anime:
-        return {"is_anime": True}
-    if want_plain:
-        return {"is_anime": {"$ne": True}}
-    return None
+
+def _quality_resolution(quality: dict) -> str:
+    from Backend.helper.resolution_policy import source_resolution
+    label = (quality or {}).get("quality") or (quality or {}).get("resolution") or (quality or {}).get("name") or ""
+    detected = source_resolution(label)
+    if detected:
+        return detected
+    value = str(label).strip().lower()
+    aliases = {"4k": "2160p", "uhd": "2160p"}
+    value = aliases.get(value, value)
+    return value if value in RESOLUTIONS else "other"
 
 
 def _storage_collections() -> list:
@@ -134,8 +136,18 @@ async def count_titles(category: str) -> int:
             flt = _category_filter(media_type, {category})
             if flt is None:
                 continue
+            resolution_match = {"$or": [
+                {"telegram.quality": category}, {"telegram.resolution": category},
+                {"seasons.episodes.telegram.quality": category},
+                {"seasons.episodes.telegram.resolution": category},
+            ]}
+            if category == "other":
+                resolution_match = {"$or": [
+                    {"telegram.quality": {"$nin": list(RESOLUTIONS)}},
+                    {"seasons.episodes.telegram.quality": {"$nin": list(RESOLUTIONS)}},
+                ]}
             try:
-                total += await storage[collection_name].count_documents(flt)
+                total += await storage[collection_name].count_documents({**flt, **resolution_match})
             except Exception as exc:
                 LOGGER.warning("[Export] Could not count %s titles in %s: %s", category, collection_name, exc)
     return total
@@ -588,8 +600,7 @@ async def list_channels() -> list[dict]:
     col = _channels_col()
     docs = await col.find({}).sort("order", 1).to_list(length=200)
     if not docs:
-        # One-time carry-over of the old single export destination (history is keyed by
-        # channel, so Sync keeps working for it). All three categories, as before.
+        # One-time carry-over of the legacy destination; include every known resolution.
         try:
             from Backend.helper.settings_manager import SettingsManager
             legacy = normalize_channel_id(SettingsManager.current().to_dict().get("export_channel_id"))
@@ -597,19 +608,25 @@ async def list_channels() -> list[dict]:
             legacy = None
         if legacy is not None:
             await col.update_one({"_id": str(legacy)}, {"$setOnInsert": {
-                "order": 0, "title": "", "anime": True, "movies": True, "series": True}}, upsert=True)
+                "order": 0, "title": "", **{r: True for r in RESOLUTIONS}}}, upsert=True)
             docs = await col.find({}).sort("order", 1).to_list(length=200)
     out = []
     for doc in docs:
+        # Legacy category fields are migrated to all resolutions once.
+        enabled = [r for r in CATEGORIES if doc.get(r)]
+        if not enabled and any(doc.get(k) for k in ("anime", "movies", "series")):
+            enabled = list(CATEGORIES)
+            await col.update_one({"_id": doc["_id"]}, {"$set": {r: True for r in CATEGORIES},
+                                                        "$unset": {"anime": "", "movies": "", "series": ""}})
         item = {"id": str(doc["_id"]), "title": doc.get("title") or "",
-                **{c: bool(doc.get(c)) for c in CATEGORIES}}
+                **{r: r in enabled for r in CATEGORIES}}
         item["types"] = [c for c in CATEGORIES if item[c]]
         out.append(item)
     return out
 
 
 async def save_channels(items: list) -> list[dict]:
-    """Replace the saved channel list. Each item: {id, anime, movies, series}."""
+    """Replace the saved channel list. Each item: {id, resolutions}."""
     if _state.get("running"):
         raise RuntimeError("Wait for the running export to finish before changing channels.")
     existing = {c["id"]: c for c in await list_channels()}
@@ -622,8 +639,12 @@ async def save_channels(items: list) -> list[dict]:
         if str(dest) in seen:
             continue
         seen.add(str(dest))
+        selected = item.get("resolutions")
+        if selected is None:
+            selected = [r for r in CATEGORIES if item.get(r)]
+        selected = [r for r in selected if r in CATEGORIES] if isinstance(selected, list) else []
         cleaned.append({"id": str(dest), "title": (existing.get(str(dest)) or {}).get("title", ""),
-                        **{c: bool(item.get(c)) for c in CATEGORIES}})
+                        **{r: r in selected for r in CATEGORIES}})
     col = _channels_col()
     keep = [c["id"] for c in cleaned]
     await col.delete_many({"_id": {"$nin": keep}})
