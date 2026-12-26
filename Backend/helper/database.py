@@ -1193,7 +1193,7 @@ class Database:
             return [], [], total_count
 
         for db_index, count in reversed(db_counts):
-            if db_index < start_db_index:
+            if db_index > start_db_index:
                 continue
 
             db_key = f"storage_{db_index}"
