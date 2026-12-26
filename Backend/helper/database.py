@@ -1734,6 +1734,29 @@ class Database:
             existing_qualities.append(quality_to_update)
             return existing_qualities
 
+        #----- Advanced file filtering is independent of Replace Mode. When Replace
+        #----- Mode is off, preserve existing files but skip an incoming same-resolution
+        #----- copy whose edition/technical tags add no information.
+        settings = SettingsManager.current()
+        if (settings.advanced_file_filtering and not is_personal
+                and not (status or {}).get("no_tag_filter")):
+            slot = (quality_to_update.get("video_part"), quality_to_update.get("video_group"))
+            peers = [q for q in existing_qualities
+                     if q.get("quality") == target_quality and not q.get("group_key")
+                     and (q.get("video_part"), q.get("video_group")) == slot]
+            new_sig = signature(quality_to_update.get("name") or "")
+            redundant = next((q for q in peers
+                              if is_redundant(new_sig, signature(q.get("name") or ""))), None)
+            if redundant:
+                LOGGER.info(
+                    "Advanced file filtering: skipped '%s' (%s); same tags as '%s'.",
+                    quality_to_update.get("name"), target_quality, redundant.get("name"),
+                )
+                if status is not None:
+                    status["duplicate_skipped"] = True
+                    status["duplicate_of"] = redundant.get("id")
+                return existing_qualities
+
         #----- REPLACE_MODE off: skip exact duplicates when protection is on, else stack.
         if SettingsManager.current().duplicate_protection and not is_personal:
             key = self._dup_key(quality_to_update)
