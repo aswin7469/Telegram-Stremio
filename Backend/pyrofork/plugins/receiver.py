@@ -122,13 +122,13 @@ async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, st
             f"Same codec, cuts and tags as existing file: {insert_status.get('duplicate_of') or 'an indexed variant'}",
         )
         LOGGER.info(
-            "Advanced file filtering: retaining message %s in skip channel instead of deleting it.",
+            "Advanced file filtering: routing message %s through the configured skip-channel policy.",
             msg_id,
         )
         if stamp is not None:
             await route_to_skip_channel(
                 getattr(stamp, "_client", None), stamp, reason=reason,
-                source="Advanced File Filtering", delete_original=False,
+                source="Advanced File Filtering", delete_original=True,
             )
         from Backend.helper.channel_ingestion import record_message_progress
         await record_message_progress(channel, msg_id)

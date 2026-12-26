@@ -218,12 +218,17 @@ def build_cleanup_caption(message, metadata_info: dict) -> str:
     link, link_label = _matched_provider_link(metadata_info)
     lines = [
         html.escape(raw_filename, quote=False),
-        f"Title: {html.escape(display_title or title or 'Unknown', quote=False)}",
+        "",
+        f"Title: <code>{html.escape(display_title or title or 'Unknown', quote=False)}</code>",
         f"Size: {html.escape(str(size), quote=False)}",
-        f"DB: {html.escape(str(db_name), quote=False)}",
     ]
+    # A source/provider link is useful only when metadata returned a real provider ID.
+    # Without one, keep the caption intentionally minimal: filename, title and size.
     if link:
-        lines.append(f'<a href="{html.escape(link, quote=True)}">{link_label}</a>')
+        lines.extend([
+            f"DB: {html.escape(str(db_name), quote=False)}",
+            f'<a href="{html.escape(link, quote=True)}">{link_label}</a>',
+        ])
     return "\n".join(lines)
 
 

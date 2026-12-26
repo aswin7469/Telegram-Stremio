@@ -11,6 +11,7 @@ from Backend.logger import LOGGER
 from Backend.helper.encrypt import encode_string, decode_string
 from Backend.helper.low_quality import block_low_quality_upload, detect_low_quality
 from Backend.helper.manual_add import stamp_caption_with_id
+from Backend.helper.settings_manager import SettingsManager
 from Backend.helper.metadata import caption_with_links, extract_default_id, has_raw_ref, metadata
 from Backend.helper.pyro import apply_video_thumb_to_metadata, clean_filename, finalize_media_name, get_readable_file_size
 from Backend.helper.skip_channel import is_skip_channel, route_to_skip_channel
@@ -688,13 +689,13 @@ class ScanManager:
                             f"Same codec, cuts and tags as existing file: {insert_status.get('duplicate_of') or 'an indexed variant'}",
                         ),
                         source="Advanced File Filtering",
-                        delete_original=False,
+                        delete_original=True,
                     )
                 elif insert_status.get("duplicate_skipped"):
                     s["counters"]["skipped_dup"] += 1
                 else:
                     s["counters"]["indexed"] += 1
-                    if has_raw_ref(message.caption):
+                    if SettingsManager.current().cleanup_captions or has_raw_ref(message.caption):
                         await stamp_caption_with_id(message, metadata_info)
             else:
                 s["counters"]["skipped_meta"] += 1
