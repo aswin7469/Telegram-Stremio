@@ -109,13 +109,19 @@ async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, st
             channel, msg_id, name=title, reason=make_reason("insert_failed", metadata_info.get("title") or ""),
             chat_title=getattr(chat, "title", None) or "", size=raw_size or 0,
         )
+        from Backend.helper.channel_ingestion import record_message_progress
+        await record_message_progress(channel, msg_id)
         return None
 
     if insert_status.get("duplicate_skipped"):
         LOGGER.info(f"Duplicate protection: deleting duplicate message {msg_id} from channel {channel}.")
         create_task(delete_message(int(f"-100{channel}"), msg_id))
+        from Backend.helper.channel_ingestion import record_message_progress
+        await record_message_progress(channel, msg_id)
         return updated_id
 
+    from Backend.helper.channel_ingestion import record_message_progress
+    await record_message_progress(channel, msg_id)
     if stamp:
         create_task(stamp_caption_with_id(stamp, metadata_info))
     start_single_media_catalog_sync(
@@ -357,6 +363,8 @@ async def file_receive_handler(client: Client, message: Message):
         prepared = await _prepare_upload(client, message, override_id=override_id, season_hint=season_hint, skip_info=skip_info)
         if prepared is None:
             await route_to_skip_channel(client, message, reason=skip_info or None)
+            from Backend.helper.channel_ingestion import record_message_progress
+            await record_message_progress(message.chat.id, message.id)
             return
 
         stamp = message if is_real_session or has_raw_ref(message.caption) else None

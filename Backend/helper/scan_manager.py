@@ -83,6 +83,8 @@ class ScanManager:
         self._db = None
         self._task: Optional[asyncio.Task] = None
         self._cancel = False
+        self._restart_requested = False
+        self._restart_checkpoint = asyncio.Event()
         self._lock = asyncio.Lock()
         self._db_lock = asyncio.Lock()
         self._online_gate = asyncio.Event()
@@ -97,6 +99,28 @@ class ScanManager:
     def resume_after_offline(self) -> None:
         self._online_paused = False
         self._online_gate.set()
+
+    async def checkpoint_for_restart(self) -> None:
+        task = self._task
+        if task is None or task.done() or self.state.get("status") != "running":
+            await self._persist()
+            return
+        self._restart_requested = True
+        self._restart_checkpoint.clear()
+        # Wake an auto-paused scanner so it can observe the restart request at
+        # its next batch boundary; the normal online monitor restores the gate.
+        self._online_gate.set()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=15)
+        except asyncio.TimeoutError:
+            LOGGER.warning("[ScanManager] Restart checkpoint timed out; persisting the last completed batch cursor.")
+        await self._persist()
+
+    async def resume_interrupted(self, client) -> Dict[str, Any]:
+        if client is None or self.state.get("status") != "paused" or not self.state.get("pending"):
+            return {"ok": False, "message": "No interrupted channel scan to resume."}
+        channels = list(self.state.get("selected_channels") or self.state.get("pending") or [])
+        return await self.start(client, channels, mode="scan")
 
     #----- ── State helpers ────────────────────────────────────────────────────────
     @staticmethod
@@ -303,6 +327,7 @@ class ScanManager:
             self.state["finished_at"] = 0.0
             self.state["started_at"] = _now()
             self._cancel = False
+            self._restart_requested = False
             await self._persist()
 
             self._task = asyncio.create_task(self._run(client))
@@ -329,7 +354,7 @@ class ScanManager:
                     continue
 
                 completed = await self._scan_channel(client, ch_id, ch)
-                if self._cancel:
+                if self._cancel or self._restart_requested:
                     break
                 if completed:
                     if self.state["pending"] and self.state["pending"][0] == ch:
@@ -339,12 +364,16 @@ class ScanManager:
             if self._cancel:
                 self.state["status"] = "cancelled"
                 LOGGER.info("[ScanManager] Scan cancelled by user (resumable).")
+            elif self._restart_requested:
+                self.state["status"] = "paused"
+                LOGGER.info("[ScanManager] Scan checkpointed for application restart.")
             else:
                 self.state["status"] = "completed"
                 self.state["current_channel"] = None
                 self.state["current_channel_name"] = ""
                 LOGGER.info("[ScanManager] Scan completed.")
-            self.state["finished_at"] = _now()
+            if not self._restart_requested:
+                self.state["finished_at"] = _now()
             await self._persist()
 
         except (ChannelPrivate, ChatAdminRequired) as e:
@@ -367,6 +396,8 @@ class ScanManager:
                 self._online_gate.clear()
             else:
                 self._online_gate.set()
+            if self._restart_requested:
+                self._restart_checkpoint.set()
 
     async def _scan_channel(self, client, chat_id: int, ch_key: str) -> bool:
         s = self.state
@@ -402,8 +433,11 @@ class ScanManager:
         empty_streak = 0
         batch_count = 0
 
-        while not self._cancel and current < SCAN_MAX_ID_CAP:
+        while not self._cancel and not self._restart_requested and current < SCAN_MAX_ID_CAP:
             await self._online_gate.wait()
+            if self._restart_requested:
+                await self._persist()
+                return False
             #----- Stop condition: an explicit range is inclusive at both ends.
             if effective_end is not None:
                 if current > effective_end:
@@ -477,6 +511,9 @@ class ScanManager:
             if batch_count % SCAN_PERSIST_EVERY == 0:
                 await self._persist()
 
+            if self._restart_requested:
+                await self._persist()
+                return False
             await asyncio.sleep(SCAN_BATCH_DELAY)
 
         await self._persist()

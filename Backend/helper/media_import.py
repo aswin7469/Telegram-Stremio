@@ -15,6 +15,9 @@ from Backend.logger import LOGGER
 class MediaImportManager:
     def __init__(self) -> None:
         self._task: asyncio.Task | None = None
+        self._db = None
+        self._restart_requested = False
+        self._restart_checkpoint = asyncio.Event()
         self._resume = asyncio.Event()
         self._resume.set()
         self._activity_gate = asyncio.Event()
@@ -29,8 +32,66 @@ class MediaImportManager:
             "status": "idle", "source_channel": None, "destination_channel": None,
             "start_id": None, "end_id": None, "scanned": 0, "forwarded": 0,
             "indexed": 0, "failed": 0, "current": "", "errors": [],
+            "last_message_id": None, "resume_on_boot": False,
             "started_at": None, "finished_at": None,
         }
+
+    async def load(self, db) -> None:
+        self._db = db
+        try:
+            doc = await db.dbs["tracking"]["task_progress"].find_one({"_id": "media_import"})
+        except Exception as exc:
+            LOGGER.warning("[MediaImport] Could not load saved progress: %s", exc)
+            doc = None
+        if doc:
+            doc.pop("_id", None)
+            self.state = {**self._blank(), **doc}
+            if self.state.get("status") in {"running", "cancelling"}:
+                self.state["status"] = "paused"
+                self.state["resume_on_boot"] = True
+                await self._persist()
+
+    async def _persist(self) -> None:
+        if self._db is None:
+            return
+        try:
+            await self._db.dbs["tracking"]["task_progress"].update_one(
+                {"_id": "media_import"}, {"$set": dict(self.state)}, upsert=True
+            )
+        except Exception as exc:
+            LOGGER.warning("[MediaImport] Could not persist progress: %s", exc)
+
+    async def resume_saved(self) -> dict:
+        if (self.state.get("status") != "paused" or not self.state.get("resume_on_boot")
+                or not self.state.get("source_channel") or not self.state.get("destination_channel")):
+            return {"ok": False, "message": "No interrupted media import to resume."}
+        if self._task and not self._task.done():
+            return {"ok": False, "message": "Media import is already active."}
+        self._cancel = False
+        self._restart_requested = False
+        self.state["resume_on_boot"] = False
+        self._resume.set()
+        self.state["status"] = "running"
+        self.state["resume_on_boot"] = False
+        self.state["finished_at"] = None
+        await self._persist()
+        self._task = asyncio.create_task(self._run())
+        LOGGER.info("[MediaImport] Resuming interrupted import after restart at message %s", self.state.get("last_message_id"))
+        return {"ok": True, "status": self.get_status()}
+
+    async def checkpoint_for_restart(self) -> None:
+        if not self._task or self._task.done() or self.state.get("status") not in {"running", "paused"}:
+            await self._persist()
+            return
+        self._restart_requested = True
+        self.state["resume_on_boot"] = True
+        self._restart_checkpoint.clear()
+        self._resume.clear()
+        try:
+            await asyncio.wait_for(self._restart_checkpoint.wait(), timeout=12)
+        except asyncio.TimeoutError:
+            LOGGER.warning("[MediaImport] Restart checkpoint timed out; saving last known message ID.")
+        await self._persist()
 
     def pause_for_online(self) -> None:
         self._activity_paused = True
@@ -66,7 +127,9 @@ class MediaImportManager:
             "end_id": end_id, "started_at": datetime.utcnow().isoformat(),
         })
         self._cancel = False
+        self._restart_requested = False
         self._resume.set()
+        await self._persist()
         self._task = asyncio.create_task(self._run())
         return {"ok": True, "status": self.get_status()}
 
@@ -75,6 +138,7 @@ class MediaImportManager:
             return {"ok": False, "message": "Media import is not running."}
         self._resume.clear()
         self.state["status"] = "paused"
+        await self._persist()
         return {"ok": True, "status": self.get_status()}
 
     async def resume(self) -> dict:
@@ -82,6 +146,7 @@ class MediaImportManager:
             return {"ok": False, "message": "Media import is not paused."}
         self.state["status"] = "running"
         self._resume.set()
+        await self._persist()
         return {"ok": True, "status": self.get_status()}
 
     async def cancel(self) -> dict:
@@ -90,6 +155,7 @@ class MediaImportManager:
         self._cancel = True
         self._resume.set()
         self._activity_gate.set()
+        await self._persist()
         return {"ok": True, "message": "Stop requested."}
 
     @staticmethod
@@ -124,10 +190,17 @@ class MediaImportManager:
         try:
             source_chat = await userbot.get_chat(source)
             destination_chat = await userbot.get_chat(destination)
-            history = userbot.get_chat_history(
-                source, limit=0, offset_id=(end_id + 1) if end_id else 0,
-            )
+            last_seen = self.state.get("last_message_id")
+            offset_id = int(last_seen) + 1 if last_seen else ((end_id + 1) if end_id else 0)
+            history = userbot.get_chat_history(source, limit=0, offset_id=offset_id)
             async for message in history:
+                if self._restart_requested:
+                    self.state["status"] = "paused"
+                    await self._persist()
+                    self._restart_checkpoint.set()
+                    await self._resume.wait()
+                    self._restart_requested = False
+                    self.state["status"] = "running"
                 await self._resume.wait()
                 await self._activity_gate.wait()
                 if self._cancel:
@@ -136,7 +209,9 @@ class MediaImportManager:
                     break
                 if end_id is not None and message.id > end_id:
                     continue
+                self.state["last_message_id"] = int(message.id)
                 if not (message.video or message.document):
+                    await self._persist()
                     continue
                 self.state["scanned"] += 1
                 media = message.video or message.document
@@ -190,6 +265,7 @@ class MediaImportManager:
                         "error": str(exc)[:300],
                     })
                     self.state["errors"] = self.state["errors"][-30:]
+                await self._persist()
             self.state["status"] = "cancelled" if self._cancel else "completed"
         except asyncio.CancelledError:
             self.state["status"] = "cancelled"
@@ -200,15 +276,17 @@ class MediaImportManager:
             LOGGER.exception("[MediaImport] Import failed")
         finally:
             self.state["current"] = ""
-            self.state["finished_at"] = datetime.utcnow().isoformat()
+            if self.state.get("status") != "paused":
+                self.state["finished_at"] = datetime.utcnow().isoformat()
             if self._activity_paused:
                 self._activity_gate.clear()
             else:
                 self._activity_gate.set()
+            await self._persist()
             LOGGER.info(
-                "[MediaImport] %s: scanned=%s forwarded=%s indexed=%s failed=%s",
+                "[MediaImport] %s: scanned=%s forwarded=%s indexed=%s failed=%s last_message_id=%s",
                 self.state["status"], self.state["scanned"], self.state["forwarded"],
-                self.state["indexed"], self.state["failed"],
+                self.state["indexed"], self.state["failed"], self.state.get("last_message_id"),
             )
 
 

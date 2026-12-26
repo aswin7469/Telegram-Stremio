@@ -2870,6 +2870,14 @@ async def _stop_clients_before_exec(timeout: float = 10.0) -> None:
         await asyncio.wait_for(asyncio.gather(*(c.stop() for c in clients), return_exceptions=True), timeout)
     except Exception as e:
         LOGGER.warning(f"Restart: client stop incomplete: {e}")
+    try:
+        from Backend.pyrofork.plugins.receiver import file_queue
+        await asyncio.wait_for(file_queue.join(), timeout=30)
+        LOGGER.info("Restart: live-ingestion queue drained before process replacement.")
+    except asyncio.TimeoutError:
+        LOGGER.warning("Restart: live-ingestion queue did not fully drain before timeout.")
+    except Exception as e:
+        LOGGER.warning("Restart: could not drain live-ingestion queue: %s", e)
     for handler in logging.getLogger().handlers:
         try:
             handler.flush()
@@ -2880,6 +2888,18 @@ async def _stop_clients_before_exec(timeout: float = 10.0) -> None:
 #----- Run the updater then re-exec the app; runs after the HTTP response is flushed
 async def _perform_restart(delay: float = 1.0) -> None:
     await asyncio.sleep(delay)
+    try:
+        from Backend.helper.scan_manager import scan_manager
+        from Backend.helper.media_import import media_import_manager
+        # Checkpoint resumable message-ID cursors before stopping Telegram clients.
+        await asyncio.gather(
+            scan_manager.checkpoint_for_restart(),
+            media_import_manager.checkpoint_for_restart(),
+            return_exceptions=True,
+        )
+        LOGGER.info("Web-triggered restart: task progress checkpointed.")
+    except Exception as exc:
+        LOGGER.warning("Restart progress checkpoint was incomplete: %s", exc)
     try:
         LOGGER.info("Web-triggered restart: running updater...")
         proc = await asyncio.create_subprocess_exec("uv", "run", "update.py")

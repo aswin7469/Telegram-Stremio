@@ -35,12 +35,18 @@ async def start_services():
         await asyncio.sleep(1.2)
 
         await SettingsManager.initialize(db)
-        from Backend.helper.channel_ingestion import initialize as initialize_channel_ingestion
+        from Backend.helper.channel_ingestion import (
+            initialize as initialize_channel_ingestion,
+            begin_live_ingestion_recovery,
+        )
         await initialize_channel_ingestion(db)
+        await begin_live_ingestion_recovery()
         app.add_middleware(SessionMiddleware, secret_key=SettingsManager.current().session_secret or secrets.token_hex(32))
         await asyncio.sleep(0.5)
 
         await scan_manager.load(db)
+        from Backend.helper.media_import import media_import_manager
+        await media_import_manager.load(db)
         dbcheck_manager.bind_db(db)
         duplicate_manager.bind_db(db)
         low_quality_manager.bind_db(db)
@@ -70,6 +76,15 @@ async def start_services():
 
         LOGGER.info("Initializing Multi Clients...")
         await initialize_clients()
+        from Backend.helper.channel_ingestion import recover_live_ingestion
+        await recover_live_ingestion(StreamBot)
+        if scan_manager.get_status().get("status") == "paused":
+            scan_resume = await scan_manager.resume_interrupted(StreamBot)
+            if scan_resume.get("ok"):
+                LOGGER.info("[Startup] Resumed interrupted channel scan from saved message ID.")
+        import_resume = await media_import_manager.resume_saved()
+        if import_resume.get("ok"):
+            LOGGER.info("[Startup] Resumed interrupted media import from saved message ID.")
         from Backend.fastapi.routes.stream_routes import warm_streamers
         warm_streamers()
         LOGGER.info(f"Helper bots: {await reload_helpers()} active")
