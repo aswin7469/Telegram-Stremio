@@ -9,8 +9,13 @@
             <h1 class="page-title">{{ 'Movies' if media_type == 'movie' else 'TV shows' }}</h1>
             <p class="page-sub" id="page-count">Your indexed library</p>
         </div>
-        <div class="page-actions">
-            <button type="button" onclick="openManualAdd()" class="btn-primary px-4 py-2 text-sm"><i class="fa-solid fa-plus"></i> Add title</button>
+        <div class="page-actions flex items-center gap-2">
+            <select id="sort-select" class="field w-44 sm:w-48" aria-label="Sort media" onchange="applySort()">
+                <option value="modified">Recently modified</option>
+                <option value="added">Recently added</option>
+                <option value="size">Largest files first</option>
+            </select>
+            <button type="button" onclick="openManualAdd()" class="btn-primary px-4 py-2 text-sm whitespace-nowrap"><i class="fa-solid fa-plus"></i> Add title</button>
         </div>
     </header>
 
@@ -29,11 +34,6 @@
             <i class="fa-solid fa-triangle-exclamation text-xs"></i> Needs review
         </label>
         </div>
-        <select id="sort-select" class="field w-full md:w-56" onchange="applySort()">
-            <option value="modified">Recently modified</option>
-            <option value="added">Recently added</option>
-            <option value="size">Largest files first</option>
-        </select>
         <div class="relative flex-1 min-w-0">
             <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary text-sm pointer-events-none"></i>
             <input type="search" id="search-input" enterkeyhint="search" autocomplete="off"

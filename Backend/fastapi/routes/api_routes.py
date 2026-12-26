@@ -164,13 +164,13 @@ _LIST_PROJECTION = {k: 0 for k in (
 
 #----- Media management
 async def list_media_api(
-    media_type: str = Query("movie", regex="^(movie|tv)$"),
+    media_type: str = Query("movie", pattern="^(movie|tv)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=100),
     search: str = Query("", max_length=100),
     custom: bool = Query(False),
     review: bool = Query(False),
-    sort_by: str = Query("modified", regex="^(size|modified|added)$"),
+    sort_by: str = Query("modified", pattern="^(size|modified|added)$"),
 ):
     try:
         key = "movies" if media_type == "movie" else "tv_shows"
@@ -181,7 +181,10 @@ async def list_media_api(
             extra_filter["needs_review"] = {"$exists": True, "$ne": None}
         extra_filter = extra_filter or None
         if search:
-            result = await db.search_documents(search, page, page_size, extra_filter=extra_filter, media_type=media_type)
+            result = await db.search_documents(
+                search, page, page_size, extra_filter=extra_filter,
+                media_type=media_type, sort_by=sort_by,
+            )
             total = result["total_count"]
             resp = {
                 "total_count": total,
@@ -212,7 +215,7 @@ async def list_media_api(
 async def delete_media_api(
     tmdb_id: str | int,
     db_index: int,
-    media_type: str = Query(regex="^(movie|tv)$")
+    media_type: str = Query(pattern="^(movie|tv)$")
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:
@@ -233,7 +236,7 @@ async def update_media_api(
     request: Request,
     tmdb_id: str | int,
     db_index: int,
-    media_type: str = Query(regex="^(movie|tv)$")
+    media_type: str = Query(pattern="^(movie|tv)$")
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:
@@ -302,7 +305,7 @@ async def update_media_api(
 async def get_media_details_api(
     tmdb_id: str | int,
     db_index: int,
-    media_type: str = Query(regex="^(movie|tv)$")
+    media_type: str = Query(pattern="^(movie|tv)$")
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:
@@ -495,7 +498,7 @@ async def speed_test_api(
     quality_id: str = Query(..., description="Encoded quality ID from DB"),
     tmdb_id: str | int = Query(...),
     db_index: int = Query(...),
-    media_type: str = Query(..., regex="^(movie|tv)$"),
+    media_type: str = Query(..., pattern="^(movie|tv)$"),
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:
