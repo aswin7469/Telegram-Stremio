@@ -50,10 +50,6 @@ ADDON_NAME = "CaitlinStreamTG"
 ADDON_VERSION = __version__
 PAGE_SIZE = 15
 
-def _donation():
-    text = "Enjoying Telegram Stremio?\nTap to support the developer"
-    return {"name": "❤️ Support", "title": text, "description": text, "externalUrl": "https://donate.weebzonex.workers.dev"}
-
 async def _broadcast_stream_cards(token: str, token_data: dict) -> list[dict]:
     """Return active common and recipient-specific admin messages as Nuvio stream cards."""
     try:
@@ -2318,7 +2314,7 @@ async def get_streams(
                 prompt = await stream_request_prompt(token, id, media_type)
             except Exception as e:
                 LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
-        return {"streams": ([prompt] if prompt else []) + broadcast_cards + [_donation()]}
+        return {"streams": ([prompt] if prompt else []) + broadcast_cards}
 
     ascending = config.get("quality_sort") == "asc"
     if is_combined:
@@ -2340,7 +2336,6 @@ async def get_streams(
             seen[s["name"]] = seen.get(s["name"], 0) + 1
             s["name"] = f"{s['name']} ({seen[s['name']]})"
     streams.extend(broadcast_cards)
-    streams.append(_donation())
     return {"streams": streams}
 
 #----- Opened from the "Request this title" entry in the stream list
