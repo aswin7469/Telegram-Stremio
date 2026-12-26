@@ -48,7 +48,7 @@ def _plan_info_text(mention: str, username_str: str, user_id: int, duration, pri
 #----- Update the acting admin's caption plus every other admin's copy
 async def _apply_admin_captions(client: Client, callback_query: CallbackQuery, admin_messages: list, status_caption: str):
     msg = callback_query.message
-    await (msg.edit_caption if msg.photo else msg.edit_text)(status_caption)
+    await (msg.edit_text if getattr(msg, "text", None) else msg.edit_caption)(status_caption)
     acting_msg_id = callback_query.message.id
     for am in admin_messages:
         if am["message_id"] == acting_msg_id:
