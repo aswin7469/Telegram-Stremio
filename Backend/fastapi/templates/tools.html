@@ -418,7 +418,7 @@
             <div><label class="s-label" for="im-end-id">End message ID (optional)</label><input id="im-end-id" type="number" min="1" class="s-input" placeholder="Last message ID"></div>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-4">
-            <button class="btn btn-ghost" id="im-add-bots" onclick="mediaImportAddBots()" hidden><i class="fa-solid fa-user-plus"></i> Add Bots</button>
+            <button class="btn btn-ghost" id="im-add-bots" onclick="mediaImportAddBots()" disabled title="Connect a Telegram user session in Settings to enable this action."><i class="fa-solid fa-user-plus"></i> Add Bots</button>
             <button class="btn btn-primary" id="im-start" onclick="startMediaImport()"><i class="fa-solid fa-play"></i> Start Import</button>
             <button class="btn btn-ghost" id="im-pause" onclick="controlMediaImport('pause')" disabled><i class="fa-solid fa-pause"></i> Pause</button>
             <button class="btn btn-primary" id="im-resume" onclick="controlMediaImport('resume')" disabled><i class="fa-solid fa-play"></i> Resume</button>
@@ -449,7 +449,7 @@
             <button class="add-btn btn btn-ghost" onclick="exAddChannel()">+ Add Channel</button>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-4">
-            <button class="btn btn-ghost" id="ex-add-bots-btn" onclick="exportAddBots()"><i class="fa-solid fa-user-plus"></i> Add Bots to all</button>
+            <button class="btn btn-ghost" id="ex-add-bots-btn" onclick="exportAddBots()" disabled title="Connect a Telegram user session in Settings to enable this action."><i class="fa-solid fa-user-plus"></i> Add Bots to all</button>
             <button class="btn btn-primary" id="ex-start-btn" onclick="startMediaExport('incremental')"><i class="fa-solid fa-paper-plane"></i> Export</button>
             <button class="btn btn-ghost" id="ex-sync-btn" onclick="startMediaExport('incremental', true)"><i class="fa-solid fa-arrows-rotate"></i> Sync new media</button>
             <button class="btn btn-ghost" id="ex-full-btn" onclick="startMediaExport('full')"><i class="fa-solid fa-repeat"></i> Full re-export</button>
@@ -2042,6 +2042,7 @@ let exportTimer = null;
 let exChannels = [];
 let exTotals = {};
 let exRunning = false;
+let taskSessionAvailable = false;
 const EX_TYPES = [['anime', 'Anime'], ['movies', 'Movies'], ['series', 'Series']];
 
 function exFmtDate(v) { try { return v ? new Date(v).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) : ''; } catch (e) { return ''; } }
@@ -2075,7 +2076,7 @@ function renderExportChannels() {
             <div class="ex-row">
                 <span class="ex-chip" title="${escapeHtmlAttr(ch.id)}">${name}</span>
                 ${toggles}
-                <button class="ex-bots" onclick="exportAddBots('${escapeHtmlAttr(ch.id)}')" title="Give the bot accounts posting permission in this channel"><i class="fa-solid fa-user-plus"></i> Bots</button>
+                <button class="ex-bots" onclick="exportAddBots('${escapeHtmlAttr(ch.id)}')" title="${taskSessionAvailable ? 'Give the bot accounts posting permission in this channel' : 'Connect a Telegram user session in Settings to enable this action'}" ${taskSessionAvailable ? '' : 'disabled'}><i class="fa-solid fa-user-plus"></i> Bots</button>
                 <button class="ex-x" onclick="exRemoveChannel('${escapeHtmlAttr(ch.id)}')" title="Remove" ${exRunning ? 'disabled' : ''}><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="ex-marks">${exMarksHTML(ch)}</div>
@@ -2142,10 +2143,27 @@ async function loadMediaImportConfig() {
         select.innerHTML = channels.length
             ? channels.map(id => `<option value="${String(id).replace(/[^0-9-]/g, '')}">${String(id)}</option>`).join('')
             : '<option value="">No manual-add channels configured</option>';
-        addBots.hidden = !data.session_saved || !channels.length;
+        taskSessionAvailable = !!data.session_saved;
+        addBots.disabled = !taskSessionAvailable || !channels.length;
+        addBots.title = taskSessionAvailable
+            ? (channels.length ? 'Give bot accounts posting permission in the selected manual-add channel.' : 'Add a manual-add channel first.')
+            : 'Connect a Telegram user session in Settings to enable this action.';
+        const exportAdd = document.getElementById('ex-add-bots-btn');
+        if (exportAdd) {
+            exportAdd.disabled = !taskSessionAvailable;
+            exportAdd.title = taskSessionAvailable
+                ? 'Use Bot Admin Manager to add bots to all export channels.'
+                : 'Connect a Telegram user session in Settings to enable this action.';
+        }
+        renderExportChannels();
     } catch (e) {
         select.innerHTML = '<option value="">Could not load manual-add channels</option>';
-        addBots.hidden = true;
+        taskSessionAvailable = false;
+        addBots.disabled = true;
+        addBots.title = 'Could not verify the Telegram user session. Open Settings and reconnect it.';
+        const exportAdd = document.getElementById('ex-add-bots-btn');
+        if (exportAdd) exportAdd.disabled = true;
+        renderExportChannels();
     }
 }
 function renderMediaImport(data) {
@@ -2211,6 +2229,7 @@ async function controlMediaImport(action) {
 async function mediaImportAddBots() {
     const channelId = document.getElementById('im-destination').value;
     const button = document.getElementById('im-add-bots');
+    if (!taskSessionAvailable) { showToast('Connect a Telegram user session in Settings first.', 'error', 'Media Import'); return; }
     if (!channelId) return;
     button.disabled = true;
     try {
@@ -2248,6 +2267,7 @@ async function runBotAdminForChannel(channelId, endpoint = '/api/admin/tools/exp
 }
 async function exportAddBots(onlyId) {
     const ids = onlyId ? [onlyId] : exChannels.map(c => c.id);
+    if (!taskSessionAvailable) { showToast('Connect a Telegram user session in Settings first.', 'error', 'Export'); return; }
     if (!ids.length) { showToast('Add a destination channel first.', 'error', 'Export'); return; }
     const button = document.getElementById('ex-add-bots-btn');
     button.disabled = true;
