@@ -164,13 +164,12 @@ _LIST_PROJECTION = {k: 0 for k in (
 
 #----- Media management
 async def list_media_api(
-    media_type: str = Query("movie", pattern="^(movie|tv)$"),
+    media_type: str = Query("movie", regex="^(movie|tv)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=100),
     search: str = Query("", max_length=100),
     custom: bool = Query(False),
     review: bool = Query(False),
-    sort_by: str = Query("modified", pattern="^(size|modified|added)$"),
 ):
     try:
         key = "movies" if media_type == "movie" else "tv_shows"
@@ -181,10 +180,7 @@ async def list_media_api(
             extra_filter["needs_review"] = {"$exists": True, "$ne": None}
         extra_filter = extra_filter or None
         if search:
-            result = await db.search_documents(
-                search, page, page_size, extra_filter=extra_filter,
-                media_type=media_type, sort_by=sort_by,
-            )
+            result = await db.search_documents(search, page, page_size, extra_filter=extra_filter, media_type=media_type)
             total = result["total_count"]
             resp = {
                 "total_count": total,
@@ -192,49 +188,20 @@ async def list_media_api(
                 "total_pages": (total + page_size - 1) // page_size,
                 key: result["results"],
             }
-        elif sort_by == "modified":
-            # Use the indexed, bounded library query from the CaitlinStream fork.
-            # It avoids deep array-path sorts on TV season/episode documents.
-            from Backend.helper.media_library import list_library
-            resp = await list_library(
-                db, media_type=media_type, page=page, page_size=page_size,
-                custom=custom, review=review, projection=_LIST_PROJECTION,
-            )
         else:
-            sort_fields = {
-                "size": [("telegram.size", "desc")],
-                "modified": [("updated_on", "desc")],
-                "added": [("telegram.date_added", "desc")],
-            }
-            try:
-                if media_type == "movie":
-                    resp = await db.sort_movies(sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
-                else:
-                    tv_sort_fields = {
-                        "size": [("seasons.episodes.telegram.size", "desc")],
-                        "modified": [("updated_on", "desc")],
-                        "added": [("seasons.episodes.telegram.date_added", "desc")],
-                    }
-                    resp = await db.sort_tv_shows(tv_sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
-            except Exception:
-                if media_type != "tv":
-                    raise
-                LOGGER.exception("[MediaManagement] TV sort '%s' failed; retrying with indexed modified sort.", sort_by)
-                from Backend.helper.media_library import list_library
-                resp = await list_library(
-                    db, media_type="tv", page=page, page_size=page_size,
-                    custom=custom, review=review, projection=_LIST_PROJECTION,
-                )
+            if media_type == "movie":
+                resp = await db.sort_movies([], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+            else:
+                resp = await db.sort_tv_shows([], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
         _resolve_covers(resp.get(key))
         return resp
     except Exception as e:
-        LOGGER.exception("[MediaManagement] Failed to list %s (page=%s, sort=%s)", media_type, page, sort_by)
         raise HTTPException(status_code=500, detail=str(e))
 
 async def delete_media_api(
     tmdb_id: str | int,
     db_index: int,
-    media_type: str = Query(pattern="^(movie|tv)$")
+    media_type: str = Query(regex="^(movie|tv)$")
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:
@@ -255,7 +222,7 @@ async def update_media_api(
     request: Request,
     tmdb_id: str | int,
     db_index: int,
-    media_type: str = Query(pattern="^(movie|tv)$")
+    media_type: str = Query(regex="^(movie|tv)$")
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:
@@ -324,7 +291,7 @@ async def update_media_api(
 async def get_media_details_api(
     tmdb_id: str | int,
     db_index: int,
-    media_type: str = Query(pattern="^(movie|tv)$")
+    media_type: str = Query(regex="^(movie|tv)$")
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:
@@ -517,7 +484,7 @@ async def speed_test_api(
     quality_id: str = Query(..., description="Encoded quality ID from DB"),
     tmdb_id: str | int = Query(...),
     db_index: int = Query(...),
-    media_type: str = Query(..., pattern="^(movie|tv)$"),
+    media_type: str = Query(..., regex="^(movie|tv)$"),
 ):
     tmdb_id = _require_tmdb_id(tmdb_id)
     try:

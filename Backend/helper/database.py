@@ -1997,7 +1997,6 @@ class Database:
             page_size: int,
             extra_filter: Optional[dict] = None,
             media_type: Optional[str] = None,
-            sort_by: str = "modified",
         ) -> dict:
 
             skip = (page - 1) * page_size
@@ -2039,22 +2038,8 @@ class Database:
                 tv_match = {"$and": [tv_match, extra_filter]}
                 movie_match = {"$and": [movie_match, extra_filter]}
 
-            sort_fields = {
-                "size": ("telegram.size", -1),
-                "modified": ("updated_on", -1),
-                "added": ("telegram.date_added", -1),
-            }
-            movie_sort_field, movie_sort_direction = sort_fields.get(sort_by, sort_fields["modified"])
-            tv_sort_fields = {
-                "size": ("seasons.episodes.telegram.size", -1),
-                "modified": ("updated_on", -1),
-                "added": ("seasons.episodes.telegram.date_added", -1),
-            }
-            tv_sort_field, tv_sort_direction = tv_sort_fields.get(sort_by, tv_sort_fields["modified"])
-
             tv_pipeline = [
                 {"$match": tv_match},
-                {"$sort": {tv_sort_field: tv_sort_direction}},
                 {"$project": {
                     "_id": 1, "tmdb_id": 1, "title": 1, "genres": 1, "rating": 1, "imdb_id": 1,
                     "release_year": 1, "release_year_end": 1, "poster": 1, "backdrop": 1, "description": 1, "logo": 1,
@@ -2067,7 +2052,6 @@ class Database:
             
             movie_pipeline = [
                 {"$match": movie_match},
-                {"$sort": {movie_sort_field: movie_sort_direction}},
                 {"$project": {
                     "_id": 1, "tmdb_id": 1, "title": 1, "genres": 1, "rating": 1,
                     "release_year": 1, "release_year_end": 1, "poster": 1, "backdrop": 1, "description": 1,

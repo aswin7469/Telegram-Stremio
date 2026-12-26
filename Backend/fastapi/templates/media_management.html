@@ -9,13 +9,8 @@
             <h1 class="page-title">{{ 'Movies' if media_type == 'movie' else 'TV shows' }}</h1>
             <p class="page-sub" id="page-count">Your indexed library</p>
         </div>
-        <div class="page-actions flex items-center gap-2">
-            <select id="sort-select" class="field w-44 sm:w-48" aria-label="Sort media" onchange="applySort()">
-                <option value="modified">Recently modified</option>
-                <option value="added">Recently added</option>
-                <option value="size">Largest files first</option>
-            </select>
-            <button type="button" onclick="openManualAdd()" class="btn-primary px-4 py-2 text-sm whitespace-nowrap"><i class="fa-solid fa-plus"></i> Add title</button>
+        <div class="page-actions">
+            <button type="button" onclick="openManualAdd()" class="btn-primary px-4 py-2 text-sm"><i class="fa-solid fa-plus"></i> Add title</button>
         </div>
     </header>
 
@@ -118,17 +113,10 @@
 <script>
     let currentPage = 1;
     let currentSearch = '';
-    let currentSort = new URLSearchParams(location.search).get('sort_by') || 'modified';
     let isLoading = false;
     const mediaType = '{{ media_type }}';
     const isCustom = {{ 'true' if custom else 'false' }};
     const isReview = {{ 'true' if review else 'false' }};
-
-    document.getElementById('sort-select').value = currentSort;
-    function applySort() {
-        currentSort = document.getElementById('sort-select').value || 'modified';
-        loadMedia(1, currentSearch);
-    }
 
     function applyListFilters() {
         const params = new URLSearchParams({ media_type: mediaType });
@@ -173,7 +161,6 @@
         if (isReview) params.set('review', '1');
         if (page > 1) params.set('page', page);
         if (search) params.set('search', search);
-        if (currentSort !== 'modified') params.set('sort_by', currentSort);
         history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
     }
 
@@ -186,7 +173,7 @@
         syncPageUrl(page, search);
 
         try {
-            const url = `/api/media/list?media_type=${mediaType}&page=${page}&page_size=${PAGE_SIZE}&search=${encodeURIComponent(search)}&custom=${isCustom ? 1 : 0}&review=${isReview ? 1 : 0}&sort_by=${encodeURIComponent(currentSort)}`;
+            const url = `/api/media/list?media_type=${mediaType}&page=${page}&page_size=${PAGE_SIZE}&search=${encodeURIComponent(search)}&custom=${isCustom ? 1 : 0}&review=${isReview ? 1 : 0}`;
             const response = await fetch(url, {
                 method: 'GET',
                 credentials: 'same-origin',
