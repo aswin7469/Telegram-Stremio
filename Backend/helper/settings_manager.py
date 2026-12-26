@@ -13,6 +13,7 @@ LOW_QUALITY_UPLOAD_MODES = ("off", "skip", "skip_notify")
 #----- Default values (used when nothing exists in the DB yet)
 _DEFAULTS: Dict[str, Any] = {
     "replace_mode": True,
+    "allow_multipart_video": False,
     "advanced_file_filtering": False,
     "allow_unknown_resolution": False,
     "ingestion_resolutions": ["360p", "480p", "720p", "1080p", "1440p", "2160p", "other"],
@@ -114,6 +115,10 @@ class Settings:
     @property
     def replace_mode(self) -> bool:
         return bool(self._d["replace_mode"])
+
+    @property
+    def allow_multipart_video(self) -> bool:
+        return bool(self._d.get("allow_multipart_video", False))
 
     @property
     def advanced_file_filtering(self) -> bool:

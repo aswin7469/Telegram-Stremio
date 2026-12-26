@@ -19,6 +19,7 @@ from Backend.helper.encrypt import decode_string, encode_string
 from Backend.helper.low_quality import detect_low_quality
 from Backend.helper.modal import Episode, MovieSchema, QualityDetail, QualityPart, Season, TVShowSchema
 from Backend.helper.file_variants import is_redundant, signature
+from Backend.helper.multipart_video import with_video_part
 from Backend.helper.settings_manager import SettingsManager
 from Backend.helper.task_manager import delete_message
 from Backend.logger import LOGGER
@@ -1456,6 +1457,7 @@ class Database:
         return media_id
 
     async def _build_media_schema(self, metadata_info: dict, channel: int, msg_id: int, size: str, name: str, raw_size: int = 0):
+        metadata_info = with_video_part({**metadata_info, "name": name})
         group_key = metadata_info.get("group_key")
         part_number = metadata_info.get("part_number")
         quality = metadata_info.get("quality") or "HD"
@@ -1471,6 +1473,8 @@ class Database:
             part_id, part_size = await self._build_part_id_and_size([part], archive)
             quality_detail = QualityDetail(
                 quality=quality,
+                video_part=metadata_info.get("video_part"),
+                video_group=metadata_info.get("video_group"),
                 id=part_id,
                 name=name,
                 size=part_size,
@@ -1480,6 +1484,8 @@ class Database:
         else:
             quality_detail = QualityDetail(
                 quality=quality,
+                video_part=metadata_info.get("video_part"),
+                video_group=metadata_info.get("video_group"),
                 id=metadata_info['encoded_string'],
                 name=name,
                 size=size,
@@ -1602,7 +1608,8 @@ class Database:
     def _dup_key(quality: dict) -> tuple:
         name = re.sub(r"\s+", " ", str(quality.get("name") or "").strip().lower())
         size = str(quality.get("size") or "").strip().lower()
-        return (quality.get("quality"), name, size)
+        quality = with_video_part(quality)
+        return (quality.get("quality"), name, size, quality.get("video_part"), quality.get("video_group"))
 
     @staticmethod
     def _is_personal_tmdb(tmdb_id) -> bool:
@@ -1640,6 +1647,8 @@ class Database:
         is_personal: bool = False, status: Optional[dict] = None
     ) -> List[dict]:
         existing_qualities = await self._drop_low_quality(existing_qualities, quality_to_update)
+        existing_qualities = [with_video_part(q) for q in existing_qualities]
+        quality_to_update = with_video_part(quality_to_update)
         target_quality = quality_to_update.get("quality")
         incoming_group_key = quality_to_update.get("group_key")
         replace_mode = SettingsManager.current().replace_mode
@@ -1666,7 +1675,10 @@ class Database:
         #----- Incoming is a normal (non-split) file; a re-save of the same message is never its own duplicate.
         existing_qualities = [q for q in existing_qualities if q.get("id") != quality_to_update.get("id")]
         if replace_mode:
-            stale = [q for q in existing_qualities if q.get("quality") == target_quality]
+            #----- Different parts of one video never replace each other
+            slot = (quality_to_update.get("video_part"), quality_to_update.get("video_group"))
+            stale = [q for q in existing_qualities if q.get("quality") == target_quality
+                     and (q.get("video_part"), q.get("video_group")) == slot]
             if SettingsManager.current().advanced_file_filtering and not is_personal:
                 new_sig = signature(quality_to_update.get("name") or "")
                 old = [(q, signature(q.get("name") or "")) for q in stale]
