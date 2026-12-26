@@ -440,7 +440,10 @@ async def get_system_stats(_: bool = Depends(require_auth)):
 async def admin_dashboard_stats(refresh: bool = Query(False), _: bool = Depends(require_auth)):
     """Return the same complete snapshot rendered by the Telegram /stats command."""
     from Backend.helper.stats_display import collect_stats
-    return await collect_stats(db, refresh=refresh)
+    from Backend.pyrofork.clients import multi_clients
+    stats = await collect_stats(db, refresh=refresh)
+    stats["connected_bots"] = len(multi_clients)
+    return stats
 
 @app.get("/api/admin/system-stats")
 async def admin_system_stats(_: bool = Depends(require_auth)):

@@ -37,13 +37,8 @@
                     <span class="w-2 h-2 rounded-full {{ 'bg-ok' if system_stats.server_status == 'running' else 'bg-danger' }} shrink-0"></span>
                     <div class="min-w-0">
                         <p class="font-medium leading-tight">{{ 'Addon server running' if system_stats.server_status == 'running' else 'Server needs attention' }}</p>
-                        <p class="text-sm text-text-secondary truncate">{{ system_stats.telegram_bot }} · {{ system_stats.total_databases }} storage node{{ '' if system_stats.total_databases == 1 else 's' }}</p>
+                        <p class="text-sm text-text-secondary truncate">{{ system_stats.telegram_bot }}</p>
                     </div>
-                </div>
-                <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                    <span><b class="tabular">{{ system_stats.connected_bots|default(0) }}</b> <span class="text-text-secondary">Connected bots</span></span>
-                    <span><b class="tabular">{{ system_stats.total_databases }}</b> <span class="text-text-secondary">Storage nodes</span></span>
-                    <span><b class="tabular">{{ "%.1f"|format((system_stats.databases|sum(attribute='storageSize')) / 1048576) }} MB</b> <span class="text-text-secondary">DB index size</span></span>
                 </div>
             </div>
             <div id="dashboard-stats-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -352,7 +347,8 @@
         try {
             const [m, t] = await Promise.all(['movie', 'tv'].map(type =>
                 fetch(`/api/media/list?media_type=${type}&page_size=12`).then(r => r.ok ? r.json() : {}).catch(() => ({}))));
-            const items = [...(m.movies || m.media || []), ...(t.tv_shows || t.media || [])]
+            const connectedBotsFallback = {{ system_stats.connected_bots|default(0)|int }};
+        const items = [...(m.movies || m.media || []), ...(t.tv_shows || t.media || [])]
                 .filter(x => x && x.title)
                 .sort((a, b) => String(b.updated_on || '').localeCompare(String(a.updated_on || '')))
                 .slice(0, 14);
@@ -431,10 +427,9 @@
             ['TV shows', Number(stats.tv_shows || 0).toLocaleString()], ['Episodes', Number(stats.episodes || 0).toLocaleString()],
             ['Files', Number(stats.files || 0).toLocaleString()], ['Total titles', Number(stats.titles || 0).toLocaleString()],
             ['DB channels', (Number(stats.auth_channels || 0) + Number(stats.manual_channels || 0)).toLocaleString()],
-            ['Telegram file size', stats.media_size || 'Unavailable'], ['DB data size', stats.db_size || 'Unavailable'],
+            ['Connected bots', Number(stats.connected_bots ?? connectedBotsFallback).toLocaleString()], ['Telegram file size', stats.media_size || 'Unavailable'], ['DB data size', stats.db_size || 'Unavailable'],
             ['Live streams', Number(stats.live_streams || 0).toLocaleString()], ['Active users', Number(stats.active_users || 0).toLocaleString()],
         ];
-        if (Number(stats.unknown_size_files || 0) > 0) items.push(['Unknown files', Number(stats.unknown_size_files).toLocaleString()]);
         grid.innerHTML = items.map(([label, value]) => `<div class="min-w-0"><p class="text-lg font-semibold tabular break-words">${escapeHtml(value)}</p><p class="text-xs text-text-secondary">${escapeHtml(label)}</p></div>`).join('');
     }
 
