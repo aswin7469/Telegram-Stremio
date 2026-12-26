@@ -14,6 +14,7 @@ from pyrogram.errors import UserNotParticipant
 import httpx
 
 from Backend import __version__, db
+from Backend.helper.low_quality import detect_low_quality
 from Backend.helper.database import META_PROJECTION
 from Backend.helper.auto_catalog import catalog_sort_key
 from Backend.helper.bounded import BoundedDict
@@ -1946,6 +1947,9 @@ def _streams_from_global_results(token: str, global_results: list) -> list:
                                is_split=is_split, parts=r.get("part_count", 0), channel=r.get("source_chat"))
         if custom:
             stream_name, stream_title = custom
+        if cam := detect_low_quality(r["title"]):
+            stream_name = f"⚠️ {cam} {stream_name}"
+            stream_title = f"{stream_title}\n⚠️ Camrip: theatre-quality copy"
         url = with_sig(f"{SettingsManager.current().base_url}/dl/{token}/{r['token']}/{quote(r['title'])}", token, r['token'])
         if cf_enabled():
             cf_url = cf_stream_url(token, r['token'], quote(r['title']))
@@ -2253,6 +2257,9 @@ async def get_streams(
                     )
                     if custom:
                         name, title = custom
+                    if cam := detect_low_quality(filename):
+                        name = f"⚠️ {cam} {name}"
+                        title = f"{title}\n⚠️ Camrip: theatre-quality copy"
                     if combined:
                         label = "Full" if combined.get("start") is None else f"E{combined['start']:02d}-E{combined['end']:02d}"
                         if label.lower() not in name.lower():
