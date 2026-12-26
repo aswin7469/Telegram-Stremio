@@ -2037,12 +2037,22 @@ async function saveSettings() {
     if (dsEl) payload.default_streaming = dsEl.checked ? 'userbot' : 'bots';
 
     try {
-        const res  = await fetch('/api/admin/settings', {
+        const res = await fetch('/api/admin/settings', {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify(payload),
         });
-        const data = await res.json();
+        // Reverse proxies and expired sessions can return HTML (or an empty
+        // body) instead of JSON. Don't misreport a valid HTTP response as a
+        // network failure just because response.json() cannot parse it.
+        const responseText = await res.text();
+        let data = {};
+        if (responseText) {
+            try { data = JSON.parse(responseText); }
+            catch (_) { data = { detail: responseText.slice(0, 300) }; }
+        }
 
         if (res.ok) {
             showToast('Settings saved successfully!', 'success', 'Saved');
@@ -2063,11 +2073,11 @@ async function saveSettings() {
             // own (e.g. each database's live connection-status dot).
             await refreshSettingsFromServer();
         } else {
-            showToast(data.detail || 'Save failed', 'error', 'Error');
+            showToast(data.detail || `Save failed (HTTP ${res.status})`, 'error', 'Error');
         }
     } catch (err) {
-        showToast('Network error — could not reach server.', 'error', 'Error');
-        console.error(err);
+        showToast(`Could not save settings: ${err.message || 'connection failed'}`, 'error', 'Error');
+        console.error('Settings save request failed:', err);
     } finally {
         btn.disabled  = false;
         label.textContent = 'Save Settings';
