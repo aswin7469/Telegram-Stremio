@@ -189,10 +189,31 @@ async def collect_stats(db, refresh=False):
 
     totals = await library_totals(db, fresh=refresh)
     size = totals["size_bytes"]
+    try:
+        db_stats = await db.get_database_stats()
+        index_size_bytes = sum(int(item.get("storageSize") or 0) for item in db_stats)
+        storage_nodes = len(db_stats)
+    except Exception:
+        index_size_bytes = None
+        storage_nodes = 0
+    from Backend.pyrofork.bot import multi_clients
+    live = live_counts(list(ACTIVE_STREAMS.values()), time.time(), STALE_STREAM_IDLE)
+    # Viewer presence is tracked independently from active stream sessions. A
+    # user browsing Stremio is online even when they are not currently playing.
+    try:
+        from Backend.helper.analytics import get_activity_overview
+        activity = await get_activity_overview(page=1, per_page=1)
+        active_users = int(activity.get("online_count") or 0)
+    except Exception:
+        active_users = 0
     return {
         **totals,
         **resource_usage_status(),
-        **live_counts(list(ACTIVE_STREAMS.values()), time.time(), STALE_STREAM_IDLE),
+        **live,
+        "active_users": active_users,
+        "index_size": f"{index_size_bytes / 1000**2:.1f} MB" if index_size_bytes is not None else "Unavailable",
+        "storage_nodes": storage_nodes,
+        "connected_bots": len(multi_clients),
         "version": __version__,
         "ram": memory_status(),
         "uptime": get_readable_time(int(time.time() - StartTime)),

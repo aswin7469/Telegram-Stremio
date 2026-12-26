@@ -2230,10 +2230,25 @@ function rebuildDatabaseList(dbList) {
 
 /* ── System & Maintenance ───────────────────────────────────────────────── */
 const STAT_FIELDS = [
-    ['movies', 'Movies'], ['tv_shows', 'TV Shows'], ['episodes', 'Episodes'],
-    ['streams', 'Streams'], ['db_size', 'DB Size'],
-    ['auth_channels', 'AUTH Channels'], ['version', 'Version'],
+    ['version', 'Version'], ['uptime', 'Uptime'], ['connected_bots', 'Connected bots'],
+    ['storage_nodes', 'Storage nodes'], ['movies', 'Movies'], ['tv_shows', 'TV shows'],
+    ['episodes', 'Episodes'], ['files', 'Files'], ['titles', 'Total titles'],
+    ['db_channels', 'DB channels'], ['media_size', 'Telegram file size'],
+    ['db_size', 'DB data size'], ['index_size', 'DB index size'],
+    ['live_streams', 'Live streams'], ['active_users', 'Active users'],
+    ['ram', 'RAM'], ['swap', 'Swap'], ['storage', 'Storage'],
 ];
+function dashboardStatValue(stats, key) {
+    if (key === 'db_channels') return Number(stats.auth_channels || 0) + Number(stats.manual_channels || 0);
+    if (key === 'ram') {
+        const ram = stats.ram || {};
+        return ram.free_bytes != null && ram.total_bytes != null
+            ? `${(ram.free_bytes / 1073741824).toFixed(2)}/${(ram.total_bytes / 1073741824).toFixed(2)} GB Free`
+            : 'Unavailable';
+    }
+    if (key === 'swap' || key === 'storage') return stats[key]?.display || 'Unavailable';
+    return stats[key] ?? '—';
+}
 let logLiveTimer = null;
 
 /* Spin the clicked refresh button's icon while an async action runs */
@@ -2246,12 +2261,11 @@ async function loadDbStats(btn) {
     const grid = document.getElementById('stats-grid');
     spinIcon(btn, true);
     try {
-        const res = await fetch('/api/admin/stats');
-        const data = await res.json();
-        if (data.status !== 'success') throw new Error(data.message || 'failed');
-        const s = data.data;
+        const res = await fetch('/api/admin/dashboard-stats', { cache: 'no-store' });
+        const s = await res.json();
+        if (!res.ok || !s || !s.version) throw new Error(s.message || 'failed');
         grid.innerHTML = STAT_FIELDS.map(([k, label]) =>
-            `<div class="stat-box"><div class="v">${escapeHtml(String(s[k] ?? '—'))}</div><div class="l">${label}</div></div>`
+            `<div class="stat-box"><div class="v">${escapeHtml(String(dashboardStatValue(s, k)))}</div><div class="l">${label}</div></div>`
         ).join('');
     } catch (e) {
         grid.innerHTML = `<div class="hint" style="grid-column:1/-1;color:var(--danger)">Failed to load stats.</div>`;
