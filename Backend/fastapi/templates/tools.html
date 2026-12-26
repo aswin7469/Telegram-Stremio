@@ -111,6 +111,35 @@
 .divider { border: none; border-top: 1px solid var(--border); margin: 1.25rem 0; }
 .hint { font-size: 0.78rem; color: var(--text-sec); }
 
+.ex-list { display: flex; flex-direction: column; gap: 0.65rem; margin-bottom: 0.75rem; }
+.ex-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; }
+.ex-chip { flex: 1; min-width: 0; padding: .6rem .9rem; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm, .75rem); font-size: .88rem; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.ex-chip small { color: var(--text-sec); font-weight: 400; margin-left: .4rem; }
+.ex-type {
+    display: inline-flex; align-items: center; gap: 0.35rem; flex-shrink: 0; cursor: pointer; user-select: none; white-space: nowrap;
+    padding: 0.4rem 0.6rem; border-radius: 0.6rem; border: 1px solid var(--border); background: transparent;
+    font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-sec); transition: all 0.15s;
+}
+.ex-type input { width: 0.95rem; height: 0.95rem; accent-color: var(--primary); cursor: pointer; margin: 0; }
+.ex-type:hover { border-color: color-mix(in srgb, var(--primary) 35%, transparent); }
+.ex-type.is-on { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.ex-type.is-locked { opacity: .55; pointer-events: none; }
+.ex-x { width: 2.25rem; height: 2.25rem; flex-shrink: 0; background: transparent; border: 1px solid var(--border); color: var(--danger); border-radius: 9999px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.ex-x:hover { background: color-mix(in srgb, var(--danger) 25%, transparent); }
+.ex-bots { flex-shrink: 0; padding: .4rem .7rem; background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 9999px; font-size: .75rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ex-bots:hover { background: var(--card-high); }
+.ex-marks { font-size: .74rem; color: var(--text-sec); padding: .3rem .2rem 0; display: flex; flex-wrap: wrap; gap: .25rem .9rem; }
+.ex-marks .ok { color: var(--ok); } .ex-marks .bad { color: var(--danger); } .ex-marks .new { color: var(--warn); font-weight: 600; }
+.ex-add { display: flex; gap: .5rem; }
+.ex-add input { flex: 1; min-width: 0; }
+@media (max-width: 640px) {
+    .ex-row { flex-wrap: wrap; row-gap: .45rem; }
+    .ex-chip { flex: 1 1 100%; }
+    .ex-type { flex: 1 1 0; justify-content: center; padding: .5rem .4rem; }
+    .ex-x { margin-left: auto; }
+}
+
+
 .ba-cell { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 600; font-size: 0.75rem; }
 .ba-ok { color: var(--ok); }
 .ba-no { color: var(--danger); }
@@ -325,6 +354,42 @@
             </button>
         </div>
         <p class="hint mt-3" id="scan-error" style="color:var(--danger);display:none"></p>
+    </div>
+
+    <!-- ══ Export Media to Channels ══════════════════════════════════════ -->
+    <div class="tool-card">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+            <h2 style="margin-bottom:0"><i class="fa-solid fa-paper-plane"></i> Export Media to Channels</h2>
+            <span id="ex-status-pill" class="status-pill status-idle">Idle</span>
+        </div>
+        <p class="hint mt-3 mb-4">Copy every distinct media file assigned in all connected storage databases into your destination channels. Tick <strong>Anime</strong>, <strong>Movies</strong> and/or <strong>Series</strong> on a channel to choose which titles go there: anime titles (movies and series) go to Anime channels, other movies to Movies channels, other series to Series channels. Tick several on one channel to send them all to it. Channels run one at a time and connected bots share the work. Source posts are never changed or removed. Files listed only in the Skipped Files dashboard are not included.</p>
+        <label class="s-label">Destination channels</label>
+        <div class="ex-list" id="ex-channels"><p class="hint">Loading channels…</p></div>
+        <div class="ex-add">
+            <input id="ex-channel-new" type="text" class="s-input" placeholder="Paste channel ID (-100xxxxxxxxxx)" onkeydown="if(event.key==='Enter'){event.preventDefault();exAddChannel()}">
+            <button class="add-btn btn btn-ghost" onclick="exAddChannel()">+ Add Channel</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 mt-4">
+            <button class="btn btn-ghost" id="ex-add-bots-btn" onclick="exportAddBots()"><i class="fa-solid fa-user-plus"></i> Add Bots to all</button>
+            <button class="btn btn-primary" id="ex-start-btn" onclick="startMediaExport('incremental')"><i class="fa-solid fa-paper-plane"></i> Export</button>
+            <button class="btn btn-ghost" id="ex-sync-btn" onclick="startMediaExport('incremental', true)"><i class="fa-solid fa-arrows-rotate"></i> Sync new media</button>
+            <button class="btn btn-ghost" id="ex-full-btn" onclick="startMediaExport('full')"><i class="fa-solid fa-repeat"></i> Full re-export</button>
+            <button class="btn btn-ghost" id="ex-pause-btn" onclick="controlMediaExport('pause')" disabled><i class="fa-solid fa-pause"></i> Pause</button>
+            <button class="btn btn-primary" id="ex-resume-btn" onclick="controlMediaExport('resume')" disabled><i class="fa-solid fa-play"></i> Resume</button>
+            <button class="btn btn-danger" id="ex-cancel-btn" onclick="controlMediaExport('cancel')" disabled><i class="fa-solid fa-stop"></i> Cancel</button>
+        </div>
+        <p class="hint mt-2">Export saves how many titles exist per channel and type, and marks it finished when done. Sync later sends only what was added since, limited to the types ticked on each channel. Newly ticked types or newly added channels receive everything they have not got yet. Add Bots uses the connected Telegram user session to give the bot accounts posting permission in a channel (your session must be allowed to add administrators).</p>
+        <p id="ex-message" class="hint mt-2"></p>
+        <div class="progress-track mt-3 mb-3"><div class="progress-fill" id="ex-bar"></div></div>
+        <div class="stat-grid mb-3">
+            <div class="stat-box"><div class="v" id="ex-done">0</div><div class="l">Processed</div></div>
+            <div class="stat-box"><div class="v" id="ex-sent">0</div><div class="l">Exported</div></div>
+            <div class="stat-box"><div class="v" id="ex-failed">0</div><div class="l">Failed</div></div>
+            <div class="stat-box"><div class="v" id="ex-total">0</div><div class="l">Pending to export</div></div>
+            <div class="stat-box"><div class="v" id="ex-skipped">0</div><div class="l">Already exported</div></div>
+        </div>
+        <p id="ex-current" class="hint">No export running.</p>
+        <div id="ex-errors" class="mt-2 space-y-2"></div>
     </div>
 
     <!-- ══ Bot Admin Manager ════════════════════════════════════════════ -->
@@ -1894,6 +1959,184 @@ pollLowQuality().then(() => {
 });
 pollReviewJob('wm');
 pollReviewJob('fl');
+let exportTimer = null;
+let exChannels = [];
+let exTotals = {};
+let exRunning = false;
+const EX_TYPES = [['anime', 'Anime'], ['movies', 'Movies'], ['series', 'Series']];
+
+function exFmtDate(v) { try { return v ? new Date(v).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) : ''; } catch (e) { return ''; } }
+function exMarksHTML(ch) {
+    const out = [];
+    EX_TYPES.forEach(([key, label]) => {
+        if (!ch[key]) return;
+        const m = (ch.marks || {})[key];
+        const now = exTotals[key] || 0;
+        if (!m) { out.push(`<span>${label}: not exported yet · ${now.toLocaleString()} titles</span>`); return; }
+        const when = exFmtDate(m.finished_at || m.started_at);
+        const added = Math.max(0, now - (m.total_titles || 0));
+        const newTxt = added ? ` · <span class="new">+${added.toLocaleString()} new since</span>` : '';
+        if (m.status === 'completed') out.push(`<span><span class="ok"><i class="fa-solid fa-circle-check"></i></span> ${label}: ${(m.total_titles || 0).toLocaleString()} titles exported${when ? ' · ' + when : ''}${m.failed ? ` · <span class="bad">${m.failed} failed</span>` : ''}${newTxt}</span>`);
+        else if (m.status === 'running') out.push(`<span>${label}: exporting ${(m.total_titles || 0).toLocaleString()} titles…</span>`);
+        else out.push(`<span><span class="bad">${m.status === 'cancelled' ? 'Stopped' : m.status === 'error' ? 'Failed' : 'Interrupted'}</span> ${label}: ${(m.total_titles || 0).toLocaleString()} titles at start${when ? ' · ' + when : ''} — press Sync to continue${newTxt}</span>`);
+    });
+    return out.join('');
+}
+function renderExportChannels() {
+    const box = document.getElementById('ex-channels');
+    if (!box) return;
+    if (!exChannels.length) { box.innerHTML = '<p class="hint">No destination channels yet. Paste a channel ID below and tick the types it should receive.</p>'; return; }
+    box.innerHTML = exChannels.map(ch => {
+        const toggles = EX_TYPES.map(([key, label]) => `
+            <label class="ex-type ${ch[key] ? 'is-on' : ''} ${exRunning ? 'is-locked' : ''}" title="Send ${label.toLowerCase()} titles to this channel">
+                <input type="checkbox" data-type="${key}" ${ch[key] ? 'checked' : ''} ${exRunning ? 'disabled' : ''} onchange="exToggleType(this)"><span>${label}</span>
+            </label>`).join('');
+        const name = ch.title ? `${escapeHtml(ch.title)}<small>${escapeHtml(ch.id)}</small>` : escapeHtml(ch.id);
+        return `<div data-id="${escapeHtmlAttr(ch.id)}">
+            <div class="ex-row">
+                <span class="ex-chip" title="${escapeHtmlAttr(ch.id)}">${name}</span>
+                ${toggles}
+                <button class="ex-bots" onclick="exportAddBots('${escapeHtmlAttr(ch.id)}')" title="Give the bot accounts posting permission in this channel"><i class="fa-solid fa-user-plus"></i> Bots</button>
+                <button class="ex-x" onclick="exRemoveChannel('${escapeHtmlAttr(ch.id)}')" title="Remove" ${exRunning ? 'disabled' : ''}><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="ex-marks">${exMarksHTML(ch)}</div>
+        </div>`;
+    }).join('');
+}
+async function loadExportChannels() {
+    try {
+        const res = await fetch('/api/admin/tools/export/channels'); const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load export channels.');
+        exChannels = data.data.channels || []; exTotals = data.data.totals || {};
+        renderExportChannels();
+    } catch (e) { const box = document.getElementById('ex-channels'); if (box) box.innerHTML = `<p class="hint" style="color:#ef4444">${escapeHtml(e.message)}</p>`; }
+}
+async function saveExportChannels() {
+    const channels = exChannels.map(c => ({ id: c.id, anime: !!c.anime, movies: !!c.movies, series: !!c.series }));
+    try {
+        const res = await fetch('/api/admin/tools/export/channels', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({channels}) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not save export channels.');
+        exChannels = data.data.channels || []; exTotals = data.data.totals || {};
+        renderExportChannels();
+        return true;
+    } catch (e) { showToast(e.message, 'error', 'Export'); await loadExportChannels(); return false; }
+}
+function exExtractId(raw) {
+    const m = String(raw || '').match(/-100\d+/) || String(raw || '').match(/t\.me\/c\/(\d+)/);
+    if (m) return m[1] || m[0];
+    const t = String(raw || '').trim();
+    return /^-?\d+$/.test(t) ? t : '';
+}
+async function exAddChannel() {
+    const input = document.getElementById('ex-channel-new');
+    let id = exExtractId(input.value);
+    if (!id) { showToast('Paste a numeric channel ID (for example -1001234567890).', 'error', 'Export'); return; }
+    if (!id.startsWith('-100')) id = '-100' + id.replace(/^-/, '');
+    if (exChannels.some(c => c.id === id)) { showToast('This channel is already added.', 'error', 'Export'); return; }
+    exChannels.push({ id, title: '', anime: false, movies: false, series: false, marks: {} });
+    renderExportChannels();
+    if (await saveExportChannels()) { input.value = ''; input.focus(); }
+}
+function exToggleType(el) {
+    const id = el.closest('[data-id]').dataset.id;
+    const ch = exChannels.find(c => c.id === id);
+    if (!ch) return;
+    ch[el.dataset.type] = el.checked;
+    el.closest('.ex-type').classList.toggle('is-on', el.checked);
+    saveExportChannels();
+}
+async function exRemoveChannel(id) {
+    if (!confirm('Remove this destination channel? Its export history is kept, so adding it back later resumes where it left off.')) return;
+    exChannels = exChannels.filter(c => c.id !== id);
+    renderExportChannels();
+    await saveExportChannels();
+}
+async function exportAddBots(onlyId) {
+    const ids = onlyId ? [onlyId] : exChannels.map(c => c.id);
+    if (!ids.length) { showToast('Add a destination channel first.', 'error', 'Export'); return; }
+    const button = document.getElementById('ex-add-bots-btn');
+    button.disabled = true;
+    const msg = document.getElementById('ex-message');
+    const lines = [];
+    try {
+        for (const channel_id of ids) {
+            msg.textContent = `Adding available bots to ${channel_id} with the connected user session…`;
+            try {
+                const res = await fetch('/api/admin/tools/export/add-bots', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({channel_id}) });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || 'Could not add bots.');
+                const rows = data.results || [];
+                const ok = rows.filter(x => ['added','already'].includes(x.status)).length;
+                const bad = rows.filter(x => x.status === 'error').map(x => `${x.bot}: ${x.message}`);
+                lines.push(`${data.channel || channel_id}: ${ok}/${rows.length} bots ready${bad.length ? ' (' + bad.join('; ') + ')' : ''}`);
+            } catch (e) { lines.push(`${channel_id}: ${e.message}`); }
+        }
+        msg.textContent = lines.join(' · ');
+        showToast('Finished adding bots.', 'success', 'Export');
+    } finally { button.disabled = false; }
+}
+async function startMediaExport(mode = 'incremental', isSync = false) {
+    const active = exChannels.filter(c => c.anime || c.movies || c.series);
+    if (!active.length) { showToast('Add a channel and tick Anime, Movies or Series on it first.', 'error', 'Export'); return; }
+    const full = mode === 'full';
+    const summary = active.map(c => `${c.title || c.id}: ${EX_TYPES.filter(([k]) => c[k]).map(([, l]) => l).join(' + ')}`).join('\n');
+    const prompt = (full
+        ? 'Full re-export will copy every title of the selected types again, including files already exported to these channels.'
+        : isSync
+            ? 'Sync sends only titles not yet exported to each channel, for the types ticked on it.'
+            : 'Export sends titles not yet exported to each channel, for the types ticked on it.')
+        + '\n\nChannels (one at a time):\n' + summary + '\n\nContinue?';
+    if (!confirm(prompt)) return;
+    ['ex-start-btn', 'ex-sync-btn', 'ex-full-btn'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
+    try {
+        const res = await fetch('/api/admin/tools/export/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode}) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not start export.');
+        showToast(full ? 'Full media re-export started.' : isSync ? 'Sync started.' : 'Export started.', 'success', 'Export');
+        pollMediaExport();
+        if (!exportTimer) exportTimer = setInterval(pollMediaExport, 1500);
+    } catch (e) { showToast(e.message, 'error', 'Export'); ['ex-start-btn', 'ex-sync-btn', 'ex-full-btn'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; }); }
+}
+
+async function controlMediaExport(action) {
+    if (action === 'cancel' && !confirm('Cancel this export? Files already sent stay in export history; unfinished files and channels are picked up by Sync.')) return;
+    try {
+        const res = await fetch('/api/admin/tools/export/' + action, {method:'POST'});
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not update export task.');
+        await pollMediaExport();
+        showToast(action === 'pause' ? 'Export paused.' : action === 'resume' ? 'Export resumed.' : 'Export cancellation requested.', 'success', 'Export');
+    } catch (e) { showToast(e.message, 'error', 'Export'); }
+}
+
+async function pollMediaExport() {
+    try {
+        const res = await fetch('/api/admin/tools/export/status'); const data = await res.json(); const s = data.data || {};
+        const status = s.status || 'idle';
+        const wasRunning = exRunning;
+        exRunning = !!s.running;
+        const pill = document.getElementById('ex-status-pill'); pill.className = 'status-pill status-' + status; pill.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+        setText('ex-done', s.done || 0); setText('ex-sent', s.sent || 0); setText('ex-failed', s.failed || 0); setText('ex-total', s.total || 0); setText('ex-skipped', s.skipped || 0);
+        document.getElementById('ex-bar').style.width = (s.total ? Math.min(100, (s.done / s.total) * 100) : 0) + '%';
+        const where = s.running && s.channel_count ? `Channel ${s.channel_index || 1} of ${s.channel_count}${(s.channel_types || []).length ? ' (' + s.channel_types.join(' + ') + ')' : ''} · ` : '';
+        document.getElementById('ex-current').textContent = s.running ? where + (s.current || 'Exporting…') : (status === 'completed' ? 'Export completed for all channels.' : status === 'paused' ? 'Export paused.' : status === 'cancelling' ? 'Cancellation in progress…' : status === 'cancelled' ? 'Export cancelled. Completed files are saved; Sync can continue the remaining files.' : status === 'error' ? `Export failed: ${s.error || 'unknown error'}` : 'No export running.');
+        ['ex-start-btn','ex-sync-btn','ex-full-btn'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = !!s.running; });
+        const paused = status === 'paused';
+        const cancelling = status === 'cancelling';
+        const active = !!s.running && !cancelling;
+        const pauseBtn = document.getElementById('ex-pause-btn'); if (pauseBtn) pauseBtn.disabled = !active || paused;
+        const resumeBtn = document.getElementById('ex-resume-btn'); if (resumeBtn) resumeBtn.disabled = !active || !paused;
+        const cancelBtn = document.getElementById('ex-cancel-btn'); if (cancelBtn) cancelBtn.disabled = !s.running || cancelling;
+        document.getElementById('ex-errors').innerHTML = (s.errors || []).slice(-8).map(e => `<div class="dead-row"><span class="text-xs">Message ${escapeHtml(String(e.message_id))}: ${escapeHtml(e.error || '')}</span></div>`).join('');
+        if (wasRunning !== exRunning) await loadExportChannels();
+        if (!s.running && exportTimer) { clearInterval(exportTimer); exportTimer = null; }
+    } catch (e) { /* transient polling failure */ }
+}
+
+
+loadExportChannels();
+pollMediaExport().then(() => { if (exRunning && !exportTimer) exportTimer = setInterval(pollMediaExport, 1500); });
 </script>
 
 {% endblock %}

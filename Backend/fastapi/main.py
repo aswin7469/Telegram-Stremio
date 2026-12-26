@@ -47,6 +47,12 @@ from Backend.fastapi.routes.api_routes import (
     delete_request_api,
     delete_subscription_plan_api,
     export_config_api,
+    export_media_add_bots_api,
+    export_media_channels_get_api,
+    export_media_channels_save_api,
+    export_media_start_api,
+    export_media_status_api,
+    export_media_pause_api,
     import_config_api,
     delete_tv_episode_api,
     delete_tv_quality_api,
@@ -867,6 +873,38 @@ async def admin_tools(request: Request, _: bool = Depends(require_auth)):
 @app.get("/api/admin/tools/channels")
 async def tools_channels(_: bool = Depends(require_auth)):
     return await get_tools_channels_api()
+
+
+@app.post("/api/admin/tools/export/add-bots")
+async def tools_export_add_bots(payload: dict, _: bool = Depends(require_auth)):
+    return await export_media_add_bots_api(payload)
+
+
+@app.get("/api/admin/tools/export/channels")
+async def tools_export_channels(_: bool = Depends(require_auth)):
+    return await export_media_channels_get_api()
+
+
+@app.post("/api/admin/tools/export/channels")
+async def tools_export_save_channels(payload: dict, _: bool = Depends(require_auth)):
+    return await export_media_channels_save_api(payload)
+
+
+@app.post("/api/admin/tools/export/start")
+async def tools_export_start(payload: dict, _: bool = Depends(require_auth)):
+    return await export_media_start_api(payload)
+
+
+@app.get("/api/admin/tools/export/status")
+async def tools_export_status(_: bool = Depends(require_auth)):
+    return await export_media_status_api()
+
+
+@app.post("/api/admin/tools/export/{action}")
+async def tools_export_control(action: str, _: bool = Depends(require_auth)):
+    if action not in {"pause", "resume", "cancel"}:
+        raise HTTPException(status_code=404, detail="Unknown export control action.")
+    return await export_media_pause_api(action)
 
 @app.get("/api/admin/tools/bot-admin/scan")
 async def tools_bot_admin_scan(_: bool = Depends(require_auth)):

@@ -32,6 +32,7 @@ from Backend.helper.auto_catalog import (
     update_auto_catalog_settings,
 )
 from Backend.helper.backup import export_config, import_config
+from Backend.helper import media_export
 from Backend.helper.custom_dl import _speed_test_single_client, get_streamer, run_speed_test
 from Backend.helper.encrypt import decode_string, encode_string
 from Backend.helper.health import run_health_checks
@@ -2837,6 +2838,117 @@ async def _perform_restart(delay: float = 1.0) -> None:
 async def restart_app_api() -> dict:
     asyncio.create_task(_perform_restart())
     return {"status": "success", "message": "Restart initiated — the server will be back shortly."}
+
+
+
+#----- Export indexed media to a destination channel using the connected bot pool.
+async def export_media_add_bots_api(payload: dict | None = None) -> dict:
+    from Backend.helper.task_manager import _ensure_userbot_ready
+    if not await _ensure_userbot_ready():
+        raise HTTPException(status_code=503, detail="Connect your Telegram user session in Settings first.")
+    payload = payload or {}
+    channel_id = _norm_chat_id(payload.get("channel_id"))
+    if channel_id is None:
+        raise HTTPException(status_code=400, detail="Enter a valid destination channel ID.")
+    bots = await _managed_bots()
+    if not bots:
+        raise HTTPException(status_code=400, detail="No connected bot accounts are available.")
+    try:
+        chat = await botmod.Userbot.get_chat(channel_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"The user session cannot access that channel: {exc}")
+    rights = await _session_rights(channel_id)
+    if not rights.get("manageable"):
+        raise HTTPException(status_code=403, detail=rights.get("reason") or "The user session needs permission to add channel admins.")
+    privileges = ChatPrivileges(
+        can_manage_chat=False, can_post_messages=True, can_edit_messages=False,
+        can_delete_messages=False, can_invite_users=False, can_pin_messages=False,
+        can_promote_members=False, can_change_info=False, can_restrict_members=False,
+        can_manage_video_chats=False, is_anonymous=False,
+    )
+    results = []
+    for bot in bots:
+        label = bot.get("name") or (f"@{bot['username']}" if bot.get("username") else str(bot["user_id"]))
+        try:
+            member = await botmod.Userbot.get_chat_member(channel_id, bot["user_id"])
+            if member.status in (ChatMemberStatus.OWNER, ChatMemberStatus.ADMINISTRATOR) and bool(
+                getattr(getattr(member, "privileges", None), "can_post_messages", False)
+            ):
+                results.append({"bot": label, "user_id": bot["user_id"], "status": "already", "message": "Already has posting permission."})
+                await asyncio.sleep(0.25)
+                continue
+        except Exception:
+            pass
+        try:
+            await botmod.Userbot.promote_chat_member(channel_id, bot["user_id"], privileges=privileges)
+            results.append({"bot": label, "user_id": bot["user_id"], "status": "added", "message": "Added/promoted with posting permission."})
+        except Exception as exc:
+            up = str(exc).upper()
+            if "PARTICIPANT" in up or "USER_NOT_MUTUAL_CONTACT" in up:
+                try:
+                    await botmod.Userbot.add_chat_members(channel_id, bot["user_id"])
+                    await asyncio.sleep(0.5)
+                    await botmod.Userbot.promote_chat_member(channel_id, bot["user_id"], privileges=privileges)
+                    results.append({"bot": label, "user_id": bot["user_id"], "status": "added", "message": "Added and granted posting permission."})
+                except Exception as add_exc:
+                    results.append({"bot": label, "user_id": bot["user_id"], "status": "error", "message": _friendly_promote_error(add_exc)})
+            else:
+                results.append({"bot": label, "user_id": bot["user_id"], "status": "error", "message": _friendly_promote_error(exc)})
+        await asyncio.sleep(0.35)
+    return {"status": "success", "channel": getattr(chat, "title", None) or str(channel_id), "results": results}
+
+
+async def export_media_channels_get_api() -> dict:
+    try:
+        return {"status": "success", "data": await media_export.overview()}
+    except Exception as exc:
+        LOGGER.exception("Could not load export channels")
+        raise HTTPException(status_code=500, detail="Could not load the export channels.") from exc
+
+
+async def export_media_channels_save_api(payload: dict | None = None) -> dict:
+    payload = payload or {}
+    items = payload.get("channels")
+    if not isinstance(items, list):
+        raise HTTPException(status_code=400, detail="Send the channel list as 'channels'.")
+    try:
+        await media_export.save_channels(items)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409 if "running" in str(exc) else 400, detail=str(exc))
+    except Exception as exc:
+        LOGGER.exception("Could not save export channels")
+        raise HTTPException(status_code=500, detail="Could not save the export channels.") from exc
+    return {"status": "success", "data": await media_export.overview()}
+
+
+async def export_media_start_api(payload: dict | None = None) -> dict:
+    payload = payload or {}
+    if not multi_clients:
+        raise HTTPException(status_code=503, detail="No connected bot clients are available.")
+    try:
+        mode = str(payload.get("mode") or "incremental").lower()
+        return await media_export.start(bool(getattr(SettingsManager.current(), "cleanup_captions", False)), mode)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+async def export_media_pause_api(action: str) -> dict:
+    try:
+        if action == "pause":
+            result = await media_export.pause()
+        elif action == "resume":
+            result = await media_export.resume()
+        elif action == "cancel":
+            result = await media_export.cancel()
+        else:
+            raise HTTPException(status_code=400, detail="Unknown export control action.")
+        return {"status": "success", "data": result}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+async def export_media_status_api() -> dict:
+    return {"status": "success", "data": media_export.status()}
 
 
 
