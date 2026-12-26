@@ -2383,7 +2383,7 @@ async def get_streams(
                 prompt = await stream_request_prompt(token, id, media_type)
             except Exception as e:
                 LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
-        return {"streams": ([prompt] if prompt else []) + broadcast_cards}
+        return {"streams": broadcast_cards + ([prompt] if prompt else [])}
 
     # If every indexed movie copy is theatrical, show one title-level warning
     # instead of repeating a CAMRip warning on each playable stream.
@@ -2440,7 +2440,7 @@ async def get_streams(
             s["name"] = f"{s['name']} ({seen[s['name']]})"
     if theatrical_notice:
         streams.insert(0, theatrical_notice)
-    streams.extend(broadcast_cards)
+    streams = broadcast_cards + streams
     return {"streams": streams}
 
 #----- Opened from the "Request this title" entry in the stream list
