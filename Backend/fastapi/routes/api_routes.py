@@ -20,6 +20,9 @@ from Backend import StartTime, __version__, db
 from Backend.fastapi.routes.stream_routes import _streamer_by_client
 from Backend.fastapi.routes.stremio_routes import invalidate_membership_cache
 from Backend.fastapi.security.credentials import DEFAULT_PW_DETAIL, uses_default_password
+from Backend.helper.episode_order import episode_mode, leading_episode, ordered_episodes
+from Backend.helper.manual_add import expand_telegram_link_range, quality_from_height
+from Backend.helper.resolution_policy import source_resolution
 from Backend.helper.analytics import get_activity_overview
 from Backend.helper.auto_catalog import (
     get_auto_catalog_settings,
@@ -1329,6 +1332,13 @@ def _fill_placeholder_metadata(meta: dict) -> None:
 
 
 #----- Manual add: create/append a movie, tv show, season, episode or stream by hand
+def expand_telegram_link_range_safe(url) -> list:
+    try:
+        return expand_telegram_link_range(url) if url else []
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 async def manual_add_media_api(payload: dict) -> dict:
     media_type = payload.get("media_type")
     if media_type not in ("movie", "tv"):
@@ -1336,7 +1346,15 @@ async def manual_add_media_api(payload: dict) -> dict:
 
     stream = payload.get("stream") or {}
     quality = str(stream.get("quality") or "").strip()
-    if not quality:
+    detection = "fixed"
+    if media_type == "tv":
+        try:
+            detection = episode_mode(payload.get("episode_detection"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    is_range = any(len(expand_telegram_link_range_safe(p.get("url"))) > 1
+                   for p in (stream.get("parts") or [stream]) if isinstance(p, dict))
+    if not quality and detection == "fixed" and not is_range:
         raise HTTPException(status_code=400, detail="A quality label (e.g. 1080p) is required.")
 
     #----- One source = single file, multiple sources = split file parts (in order)
@@ -1346,6 +1364,17 @@ async def manual_add_media_api(payload: dict) -> dict:
     part_sources = [p for p in part_sources if p and (p.get("url") or (p.get("chat_id") and p.get("msg_id")))]
     if not part_sources:
         raise HTTPException(status_code=400, detail="Provide at least one Telegram message link.")
+
+    #----- "link - link" expands to every message in between; each is its own file
+    range_expanded, expanded = False, []
+    for src in part_sources:
+        urls = expand_telegram_link_range_safe(src.get("url"))
+        if len(urls) > 1:
+            range_expanded = True
+            expanded.extend({"url": url} for url in urls)
+        else:
+            expanded.append(src)
+    part_sources = expanded
 
     client = _scan_client()
     if client is None:
@@ -1358,12 +1387,16 @@ async def manual_add_media_api(payload: dict) -> dict:
                 client, url=src.get("url"), chat_id=src.get("chat_id"), msg_id=src.get("msg_id"),
             ))
         except ValueError as exc:
+            if range_expanded:
+                continue  # gaps and text messages inside a range are skipped
             raise HTTPException(status_code=400, detail=str(exc))
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Could not read that message: {exc}")
 
+    if not resolved_parts:
+        raise HTTPException(status_code=400, detail="No media files were found in that range.")
     primary = resolved_parts[0]
-    is_split = len(resolved_parts) > 1
+    is_split = len(resolved_parts) > 1 and detection == "fixed" and not range_expanded
     raw_name = (stream.get("name") or primary["name"]).strip()
     name = strip_part_suffix(raw_name) if is_split else raw_name
 
@@ -1417,9 +1450,19 @@ async def manual_add_media_api(payload: dict) -> dict:
     if media_type == "tv":
         try:
             season_number = int(payload.get("season_number"))
-            episode_number = int(payload.get("episode_number"))
+            episode_number = int(payload.get("episode_number")) if detection == "fixed" else 1
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="Season and episode numbers are required for TV.")
+        numbers = []
+        if detection == "filename":
+            try:
+                numbers = [leading_episode(p.get("caption"), p.get("file_name"), p["name"]) for p in resolved_parts]
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        elif detection == "order":
+            existing = await db.get_media_details(imdb_id=base["imdb_id"], media_type="tv")
+            ids = [await encode_string({"chat_id": int(p["chat_id"]), "msg_id": int(p["msg_id"])}) for p in resolved_parts]
+            numbers = ordered_episodes(existing, season_number, ids)
         tv_extra = {
             "season_number": season_number,
             "episode_number": episode_number,
@@ -1445,9 +1488,18 @@ async def manual_add_media_api(payload: dict) -> dict:
             "is_anime": False,
         })
         metadata_info.update(tv_extra)
+        part_name = part["name"] if range_expanded else name
+        if not quality or detection != "fixed":
+            metadata_info["quality"] = quality or quality_from_height(part.get("height")) or source_resolution(part["name"]) or "HD"
+        if media_type == "tv" and detection != "fixed":
+            number = numbers[index - 1]
+            metadata_info["episode_number"] = number
+            metadata_info["episode_title"] = f"S{season_number:02d}E{number:02d}"
+            part_name = part["name"]
         updated_id = await db.insert_media(
             metadata_info, channel=p_channel, msg_id=p_msg,
-            size=part["size"], name=name, raw_size=int(part.get("raw_size") or 0),
+            size=part["size"], name=part_name, raw_size=int(part.get("raw_size") or 0),
+            status={"preserve_quality_variants": True} if range_expanded or detection != "fixed" else None,
         )
         if not updated_id:
             raise HTTPException(status_code=500, detail="Failed to add media (validation error).")
@@ -1495,7 +1547,7 @@ async def manual_add_media_api(payload: dict) -> dict:
         except Exception:
             pass
 
-    message = f"Split stream added ({len(resolved_parts)} parts)." if is_split else "Stream added successfully."
+    message = f"Added {len(resolved_parts)} files." if len(resolved_parts) > 1 and not is_split else f"Split stream added ({len(resolved_parts)} parts)." if is_split else "Stream added successfully."
     if catalogs_added:
         message += f" Added to: {', '.join(catalogs_added)}."
     return {
