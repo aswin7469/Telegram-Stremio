@@ -90,6 +90,8 @@ async def start_services():
 
         link_checker_task = DeadLinkChecker(db, app, check_interval_hours=24)
         loop.create_task(link_checker_task.start())
+        from Backend.helper.activity_task_controller import monitor_viewer_activity
+        loop.create_task(monitor_viewer_activity(link_checker_task))
 
         # Keep the low-quality findings fresh like the dead-link checker. This
         # scan is non-destructive; removal remains an explicit dashboard action.

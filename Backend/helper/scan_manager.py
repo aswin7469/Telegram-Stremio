@@ -85,7 +85,18 @@ class ScanManager:
         self._cancel = False
         self._lock = asyncio.Lock()
         self._db_lock = asyncio.Lock()
+        self._online_gate = asyncio.Event()
+        self._online_gate.set()
+        self._online_paused = False
         self.state: Dict[str, Any] = self._blank_state()
+
+    def pause_for_online(self) -> None:
+        self._online_paused = True
+        self._online_gate.clear()
+
+    def resume_after_offline(self) -> None:
+        self._online_paused = False
+        self._online_gate.set()
 
     #----- ── State helpers ────────────────────────────────────────────────────────
     @staticmethod
@@ -186,6 +197,7 @@ class ScanManager:
             "status": s["status"],
             "mode": s["mode"],
             "is_running": s["status"] == "running",
+            "auto_paused": not self._online_gate.is_set(),
             "resumable": s["status"] in ("paused", "cancelled") and bool(s["pending"]),
             "selected_channels": list(s["selected_channels"]),
             "pending": list(s["pending"]),
@@ -282,6 +294,7 @@ class ScanManager:
         if self.state["status"] != "running":
             return {"ok": False, "message": "No scan is currently running."}
         self._cancel = True
+        self._online_gate.set()
         return {"ok": True, "message": "Stop requested — the scan will pause after the current batch."}
 
     async def _run(self, client) -> None:
@@ -330,9 +343,15 @@ class ScanManager:
             self.state["finished_at"] = _now()
             LOGGER.error(f"[ScanManager] Unexpected error: {e}")
             await self._persist()
+        finally:
+            if self._online_paused:
+                self._online_gate.clear()
+            else:
+                self._online_gate.set()
 
     async def _scan_channel(self, client, chat_id: int, ch_key: str) -> bool:
         s = self.state
+        await self._online_gate.wait()
 
         try:
             chat = await client.get_chat(chat_id)
@@ -359,6 +378,7 @@ class ScanManager:
         batch_count = 0
 
         while not self._cancel and current < SCAN_MAX_ID_CAP:
+            await self._online_gate.wait()
             #----- ── Stop condition ───────────────────────────────────────────────
             if use_probe:
                 if current > last_id:
@@ -409,6 +429,7 @@ class ScanManager:
 
                 async def _worker(msg):
                     async with sem:
+                        await self._online_gate.wait()
                         if self._cancel:
                             return
                         await self._process_message(client, msg, chat_id)
@@ -1097,7 +1118,18 @@ class LowQualityManager:
         self._purge_task: Optional[asyncio.Task] = None
         self._cancel = False
         self._lock = asyncio.Lock()
+        self._online_gate = asyncio.Event()
+        self._online_gate.set()
+        self._online_paused = False
         self.state: Dict[str, Any] = self._blank_state()
+
+    def pause_for_online(self) -> None:
+        self._online_paused = True
+        self._online_gate.clear()
+
+    def resume_after_offline(self) -> None:
+        self._online_paused = False
+        self._online_gate.set()
 
     @staticmethod
     def _blank_state() -> Dict[str, Any]:
@@ -1131,6 +1163,7 @@ class LowQualityManager:
         return {
             "status": s["status"],
             "is_running": s["status"] == "running",
+            "auto_paused": not self._online_gate.is_set(),
             "scanned": s["scanned"],
             "count": len(s["entries"]),
             "entries": list(s["entries"]),
@@ -1166,6 +1199,7 @@ class LowQualityManager:
         if self.state["status"] != "running":
             return {"ok": False, "message": "No low-quality scan is currently running."}
         self._cancel = True
+        self._online_gate.set()
         return {"ok": True, "message": "Stop requested."}
 
     async def auto_loop(self, interval_hours: float = 24) -> None:
@@ -1214,6 +1248,7 @@ class LowQualityManager:
                     continue
 
                 async for movie in iter_docs_snapshot(storage["movie"], {}, {"title": 1, "release_year": 1, "tmdb_id": 1, "telegram": 1}):
+                    await self._online_gate.wait()
                     if self._cancel:
                         break
                     s["scanned"] += 1
@@ -1228,6 +1263,7 @@ class LowQualityManager:
                     })
 
                 async for show in iter_docs_snapshot(storage["tv"], {}, {"title": 1, "release_year": 1, "tmdb_id": 1, "seasons": 1}):
+                    await self._online_gate.wait()
                     if self._cancel:
                         break
                     s["scanned"] += 1
@@ -1263,6 +1299,11 @@ class LowQualityManager:
             s["error"] = str(e)
             s["finished_at"] = _now()
             LOGGER.error(f"[LowQuality] Error: {e}")
+        finally:
+            if self._online_paused:
+                self._online_gate.clear()
+            else:
+                self._online_gate.set()
 
     #----- Delete the selected entries in the background; delete_file also removes the Telegram message
     async def purge(self, stream_ids: Optional[List[str]], delete_file: bool = False) -> Dict[str, Any]:
@@ -1291,6 +1332,7 @@ class LowQualityManager:
         removed: set = set()
         try:
             for h in ids:
+                await self._online_gate.wait()
                 try:
                     if await db.delete_media_by_stream_id(h, delete_file=delete_file):
                         removed.add(h)

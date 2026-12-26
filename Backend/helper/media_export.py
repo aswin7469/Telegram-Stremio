@@ -22,7 +22,28 @@ _state: dict[str, Any] = {
 }
 _cancel = False
 _pause_event: asyncio.Event | None = None
+_activity_event = asyncio.Event()
+_activity_event.set()
+_activity_pause_requested = False
+_manual_pause_requested = False
 _history_index_ready = False
+
+
+def set_activity_paused(paused: bool) -> None:
+    global _activity_pause_requested
+    _activity_pause_requested = bool(paused)
+    if _activity_pause_requested:
+        _activity_event.clear()
+    else:
+        _activity_event.set()
+    if _state.get("running"):
+        _state["status"] = "paused" if (_activity_pause_requested or _manual_pause_requested) else "running"
+
+
+async def _wait_for_export_resume() -> None:
+    if _pause_event is not None:
+        await _pause_event.wait()
+    await _activity_event.wait()
 
 
 def status() -> dict:
@@ -149,8 +170,7 @@ async def _iter_job_batches(types: set[str]):
             while True:
                 if _cancel:
                     return
-                if _pause_event is not None:
-                    await _pause_event.wait()
+                await _wait_for_export_resume()
                 if _cancel:
                     return
                 query = {**base_filter, **({"_id": {"$gt": last_id}} if last_id is not None else {})}
@@ -261,8 +281,7 @@ async def _export_worker(client, client_index: int, all_clients: list, queue: as
     while True:
         if _cancel:
             return
-        if _pause_event is not None:
-            await _pause_event.wait()
+        await _wait_for_export_resume()
         if _cancel:
             return
         job = await queue.get()
@@ -270,8 +289,7 @@ async def _export_worker(client, client_index: int, all_clients: list, queue: as
             queue.task_done()
             return
         # A pause requested while waiting for a job takes effect before the next send.
-        if _pause_event is not None:
-            await _pause_event.wait()
+        await _wait_for_export_resume()
         if _cancel:
             queue.task_done()
             return
@@ -330,8 +348,7 @@ async def _export_channel(clients: list, destination: int, types: set[str], clea
     async for page_jobs in _iter_job_batches(types):
         if _cancel:
             break
-        if _pause_event is not None:
-            await _pause_event.wait()
+        await _wait_for_export_resume()
         if _cancel:
             break
         if mode == "full":
@@ -379,8 +396,7 @@ async def _run_export(channels: list[dict], cleanup: bool, mode: str):
         for position, channel in enumerate(channels, start=1):
             if _cancel:
                 break
-            if _pause_event is not None:
-                await _pause_event.wait()
+            await _wait_for_export_resume()
             current_dest, current_types = int(channel["id"]), set(channel["types"])
             _state.update({"destination": current_dest, "channel_index": position,
                            "channel_types": sorted(current_types),
@@ -419,10 +435,14 @@ async def _run_export(channels: list[dict], cleanup: bool, mode: str):
     finally:
         _state["running"] = False
         _state["current"] = ""
+        if _activity_pause_requested:
+            _activity_event.clear()
+        else:
+            _activity_event.set()
 
 
 async def start(cleanup: bool, mode: str = "incremental") -> dict:
-    global _cancel, _pause_event
+    global _cancel, _pause_event, _manual_pause_requested
     if _state["running"]:
         raise RuntimeError("An export is already running.")
     if mode not in {"incremental", "full"}:
@@ -433,7 +453,8 @@ async def start(cleanup: bool, mode: str = "incremental") -> dict:
     _cancel = False
     _pause_event = asyncio.Event()
     _pause_event.set()
-    _state.update({"running": True, "status": "running", "mode": mode, "destination": None,
+    _manual_pause_requested = False
+    _state.update({"running": True, "status": "paused" if _activity_pause_requested else "running", "mode": mode, "destination": None,
                    "channel_index": 0, "channel_count": len(channels), "channel_types": [],
                    "total": 0, "done": 0, "sent": 0, "failed": 0, "skipped": 0,
                    "already_exported": 0, "current": "Preparing media list…", "errors": [], "error": ""})
@@ -442,8 +463,10 @@ async def start(cleanup: bool, mode: str = "incremental") -> dict:
 
 
 async def pause() -> dict:
+    global _manual_pause_requested
     if not _state.get("running") or _state.get("status") not in {"running", "paused"}:
         raise RuntimeError("There is no active export to pause.")
+    _manual_pause_requested = True
     if _pause_event is not None and _pause_event.is_set():
         _pause_event.clear()
     _state["status"] = "paused"
@@ -452,13 +475,15 @@ async def pause() -> dict:
 
 
 async def resume() -> dict:
+    global _manual_pause_requested
     if not _state.get("running") or _state.get("status") != "paused":
         raise RuntimeError("There is no paused export to resume.")
+    _manual_pause_requested = False
     if _pause_event is not None:
         _pause_event.set()
-    _state["status"] = "running"
-    _state["current"] = "Resuming export…"
-    return {"status": "running"}
+    _state["status"] = "paused" if _activity_pause_requested else "running"
+    _state["current"] = "Waiting for viewers to leave…" if _activity_pause_requested else "Resuming export…"
+    return {"status": _state["status"]}
 
 
 async def cancel() -> dict:
@@ -468,6 +493,7 @@ async def cancel() -> dict:
     _cancel = True
     if _pause_event is not None:
         _pause_event.set()
+    _activity_event.set()
     _state["status"] = "cancelling"
     _state["current"] = "Cancelling after any in-flight Telegram send finishes…"
     return {"status": "cancelling"}

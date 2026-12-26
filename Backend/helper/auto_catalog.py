@@ -13,6 +13,17 @@ from Backend.logger import LOGGER
 AUTO_CATALOG_REGION = "IN"
 AUTO_SYNC_CONCURRENCY = 5
 
+# Online viewers pause catalog classification/rebuild work without losing progress.
+_catalog_sync_gate = asyncio.Event()
+_catalog_sync_gate.set()
+
+
+def set_catalog_sync_paused(paused: bool) -> None:
+    if paused:
+        _catalog_sync_gate.clear()
+    else:
+        _catalog_sync_gate.set()
+
 #----- User can choose exactly which auto catalogs are enabled.
 AUTO_CATALOG_DEFINITIONS = [
     {"key": "bollywood", "name": "Bollywood", "group": "Language"},
@@ -511,6 +522,7 @@ async def _classify_one(db, client: httpx.AsyncClient, semaphore: asyncio.Semaph
 
 
 async def sync_single_media(db, *, tmdb_id, media_type: str) -> dict:
+    await _catalog_sync_gate.wait()
     if tmdb_id in (None, "", 0):
         return {"ok": False, "reason": "no_tmdb_id"}
 
@@ -776,6 +788,7 @@ async def run_auto_catalog_sync(db, *, force: bool = False, force_refresh: bool 
             async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
                 pending = []
                 async for _, _, doc, already_synced in _iter_all_media(db, force_refresh=force_refresh):
+                    await _catalog_sync_gate.wait()
                     scanned += 1
 
                     #----- Already-tagged titles skip TMDB; reuse their stored tags
@@ -811,6 +824,7 @@ async def run_auto_catalog_sync(db, *, force: bool = False, force_refresh: bool 
                         collect(media_doc, classification.get("auto_tags"))
 
             #----- Always rebuild fully so removed titles / disabled catalogs are pruned
+            await _catalog_sync_gate.wait()
             await _rebuild_auto_catalogs(db, catalog_items, enabled_names)
 
             finished_at = datetime.utcnow()

@@ -17,6 +17,14 @@ class DeadLinkChecker:
         self.app = app
         self.check_interval_seconds = check_interval_hours * 3600
         self.is_running = False
+        self._resume = asyncio.Event()
+        self._resume.set()
+
+    def pause_for_online(self) -> None:
+        self._resume.clear()
+
+    def resume_after_offline(self) -> None:
+        self._resume.set()
 
     async def start(self):
         if self.is_running:
@@ -29,6 +37,7 @@ class DeadLinkChecker:
         await asyncio.sleep(120)
 
         while self.is_running:
+            await self._resume.wait()
             try:
                 LOGGER.info("Starting Dead Link Checker scan...")
                 from Backend.helper.cleanup_alerts import task_started
@@ -60,11 +69,13 @@ class DeadLinkChecker:
                     {"_id": 1},
                 ).to_list(None)]
                 for movie_id in movie_ids:
+                    await self._resume.wait()
                     movie = await active_db["movie"].find_one({"_id": movie_id})
                     if not movie:
                         continue
                     tmdb_id = movie.get("tmdb_id")
                     for quality in movie.get("telegram", []):
+                        await self._resume.wait()
                         if quality.get("is_dead"):
                             continue
                         status = await self._check_file_alive(clients, quality.get("id"))
@@ -82,6 +93,7 @@ class DeadLinkChecker:
                     {"_id": 1},
                 ).to_list(None)]
                 for tv_id in tv_ids:
+                    await self._resume.wait()
                     tv = await active_db["tv"].find_one({"_id": tv_id})
                     if not tv:
                         continue
@@ -89,6 +101,7 @@ class DeadLinkChecker:
                     for season in tv.get("seasons", []):
                         for ep in season.get("episodes", []):
                             for quality in ep.get("telegram", []):
+                                await self._resume.wait()
                                 if quality.get("is_dead"):
                                     continue
                                 status = await self._check_file_alive(clients, quality.get("id"))

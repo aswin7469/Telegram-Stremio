@@ -17,6 +17,9 @@ class MediaImportManager:
         self._task: asyncio.Task | None = None
         self._resume = asyncio.Event()
         self._resume.set()
+        self._activity_gate = asyncio.Event()
+        self._activity_gate.set()
+        self._activity_paused = False
         self._cancel = False
         self.state: dict[str, Any] = self._blank()
 
@@ -29,8 +32,20 @@ class MediaImportManager:
             "started_at": None, "finished_at": None,
         }
 
+    def pause_for_online(self) -> None:
+        self._activity_paused = True
+        self._activity_gate.clear()
+
+    def resume_after_offline(self) -> None:
+        self._activity_paused = False
+        self._activity_gate.set()
+
     def get_status(self) -> dict:
-        return {**self.state, "is_running": self.state["status"] in ("running", "paused")}
+        return {
+            **self.state,
+            "is_running": self.state["status"] in ("running", "paused"),
+            "auto_paused": not self._activity_gate.is_set(),
+        }
 
     async def start(self, source_channel: int, destination_channel: int,
                     start_id: int | None = None, end_id: int | None = None) -> dict:
@@ -74,6 +89,7 @@ class MediaImportManager:
             return {"ok": False, "message": "No media import is running."}
         self._cancel = True
         self._resume.set()
+        self._activity_gate.set()
         return {"ok": True, "message": "Stop requested."}
 
     @staticmethod
@@ -113,6 +129,7 @@ class MediaImportManager:
             )
             async for message in history:
                 await self._resume.wait()
+                await self._activity_gate.wait()
                 if self._cancel:
                     break
                 if start_id is not None and message.id < start_id:
@@ -184,6 +201,10 @@ class MediaImportManager:
         finally:
             self.state["current"] = ""
             self.state["finished_at"] = datetime.utcnow().isoformat()
+            if self._activity_paused:
+                self._activity_gate.clear()
+            else:
+                self._activity_gate.set()
             LOGGER.info(
                 "[MediaImport] %s: scanned=%s forwarded=%s indexed=%s failed=%s",
                 self.state["status"], self.state["scanned"], self.state["forwarded"],
