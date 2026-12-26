@@ -2625,6 +2625,20 @@ class Database:
         tokens = await cursor.to_list(None)
         return [convert_objectid_to_str(token) for token in tokens]
 
+    async def get_registered_user_ids(self, user_id: int = None) -> List[int]:
+        query = {"user_id": {"$gt": 0}} if user_id is None else {"user_id": user_id}
+        return await self.dbs["tracking"]["api_tokens"].distinct("user_id", query)
+
+    async def list_registered_token_users(self, page: int = 0, page_size: int = 8) -> List[dict]:
+        return await self.dbs["tracking"]["api_tokens"].aggregate([
+            {"$match": {"user_id": {"$gt": 0}}},
+            {"$group": {"_id": "$user_id", "name": {"$first": "$name"}}},
+            {"$sort": {"_id": 1}}, {"$skip": page * page_size}, {"$limit": page_size + 1},
+        ]).to_list(page_size + 1)
+
+    async def has_registered_token(self, user_id: int) -> bool:
+        return bool(await self.get_api_token_by_user(user_id))
+
     async def revoke_api_token(self, token: str) -> bool:
         result = await self.dbs["tracking"]["api_tokens"].delete_one({"token": token})
         if result.deleted_count > 0:
