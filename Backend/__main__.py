@@ -42,8 +42,24 @@ async def start_services():
         await initialize_channel_ingestion(db)
         await begin_live_ingestion_recovery()
         app.add_middleware(SessionMiddleware, secret_key=SettingsManager.current().session_secret or secrets.token_hex(32))
-        await asyncio.sleep(0.5)
 
+        # Bring the dashboard/API online as soon as its database and settings
+        # dependencies are ready. Telegram history recovery and resumable work
+        # deliberately happen later, after all clients have finished starting.
+        LOGGER.info("Initializing Telegram-Stremio Web Server...")
+        web_server_task = loop.create_task(server.serve())
+        for _ in range(300):
+            if server.started:
+                break
+            if web_server_task.done():
+                error = web_server_task.exception()
+                raise RuntimeError(f"Web server failed to start: {error}")
+            await asyncio.sleep(0.1)
+        if not server.started:
+            raise TimeoutError("Web server did not become ready within 30 seconds")
+        LOGGER.info("Web server is accepting requests; continuing Telegram initialization.")
+
+        await asyncio.sleep(0.5)
         await scan_manager.load(db)
         from Backend.helper.media_import import media_import_manager
         await media_import_manager.load(db)
@@ -76,6 +92,41 @@ async def start_services():
 
         LOGGER.info("Initializing Multi Clients...")
         await initialize_clients()
+        from Backend.fastapi.routes.stream_routes import warm_streamers
+        warm_streamers()
+        LOGGER.info(f"Helper bots: {await reload_helpers()} active")
+        loop.create_task(sweep_copies())
+        loop.create_task(warm_pools())
+        await asyncio.sleep(2)
+
+        await setup_bot_commands(StreamBot)
+        from Backend.helper.ott_radar import start_ott_refresher, start_watchlist_scheduler
+        start_watchlist_scheduler(StreamBot)
+        start_ott_refresher()
+        await asyncio.sleep(2)
+
+        await restart_notification()
+        try:
+            from Backend.helper import log_channel
+            log_channel.log_service_event("online", version=__version__)
+        except Exception:
+            pass
+        loop.create_task(ping())
+
+        link_checker_task = DeadLinkChecker(db, app, check_interval_hours=24)
+        loop.create_task(link_checker_task.start())
+        from Backend.helper.activity_task_controller import monitor_viewer_activity
+        loop.create_task(monitor_viewer_activity(link_checker_task))
+
+        # Keep the low-quality findings fresh like the dead-link checker. This
+        # scan is non-destructive; removal remains an explicit dashboard action.
+        loop.create_task(low_quality_manager.auto_loop(interval_hours=24))
+
+        await subscription_task_manager.sync(StreamBot)
+
+        # Startup is now complete: the web server is ready, Telegram clients
+        # are connected, and command/scheduler setup has finished. Only now
+        # replay downtime messages and resume interrupted background tasks.
         from Backend.helper.channel_ingestion import recover_live_ingestion
         if botmod.Userbot is not None:
             await recover_live_ingestion(botmod.Userbot, StreamBot)
@@ -91,39 +142,6 @@ async def start_services():
         import_resume = await media_import_manager.resume_saved()
         if import_resume.get("ok"):
             LOGGER.info("[Startup] Resumed interrupted media import from saved message ID.")
-        from Backend.fastapi.routes.stream_routes import warm_streamers
-        warm_streamers()
-        LOGGER.info(f"Helper bots: {await reload_helpers()} active")
-        loop.create_task(sweep_copies())
-        loop.create_task(warm_pools())
-        await asyncio.sleep(2)
-
-        await setup_bot_commands(StreamBot)
-        from Backend.helper.ott_radar import start_ott_refresher, start_watchlist_scheduler
-        start_watchlist_scheduler(StreamBot)
-        start_ott_refresher()
-        await asyncio.sleep(2)
-
-        LOGGER.info('Initializing Telegram-Stremio Web Server...')
-        await restart_notification()
-        try:
-            from Backend.helper import log_channel
-            log_channel.log_service_event("online", version=__version__)
-        except Exception:
-            pass
-        loop.create_task(server.serve())
-        loop.create_task(ping())
-
-        link_checker_task = DeadLinkChecker(db, app, check_interval_hours=24)
-        loop.create_task(link_checker_task.start())
-        from Backend.helper.activity_task_controller import monitor_viewer_activity
-        loop.create_task(monitor_viewer_activity(link_checker_task))
-
-        # Keep the low-quality findings fresh like the dead-link checker. This
-        # scan is non-destructive; removal remains an explicit dashboard action.
-        loop.create_task(low_quality_manager.auto_loop(interval_hours=24))
-
-        await subscription_task_manager.sync(StreamBot)
 
         LOGGER.info("Telegram-Stremio Started Successfully!")
         await idle()
