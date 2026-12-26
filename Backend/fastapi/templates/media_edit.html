@@ -349,12 +349,21 @@
         <button type="button" class="edit-tab active" data-tab="details" onclick="switchEditTab('details')"><i class="fa-solid fa-pen"></i> <span>Details</span></button>
         <button type="button" class="edit-tab" data-tab="content" onclick="switchEditTab('content')"><i class="fa-solid fa-film"></i> <span>Content</span></button>
         <button type="button" class="edit-tab" data-tab="subtitles" onclick="switchEditTab('subtitles')"><i class="fa-solid fa-closed-captioning"></i> <span>Subtitles</span></button>
+        {% if media_type == 'tv' %}<button type="button" class="edit-tab" data-tab="coverage" onclick="switchEditTab('coverage'); loadEpisodeCoverage()"><i class="fa-solid fa-chart-column"></i> <span>Coverage</span></button>{% endif %}
         <button type="button" class="edit-tab" data-tab="catalog" onclick="switchEditTab('catalog')"><i class="fa-solid fa-layer-group"></i> <span>Catalog</span></button>
         <button type="button" class="edit-tab" data-tab="rescan" onclick="switchEditTab('rescan')"><i class="fa-solid fa-rotate"></i> <span>Rescan</span></button>
     </div>
     {% endif %}
 
     {% if media_details %}
+    {% if media_type == 'tv' %}
+    <div class="glass-card edit-panel hidden rounded-3xl p-5 sm:p-6 mb-6" data-panel="coverage">
+        <h3 class="section-title text-xl">Episode Coverage</h3>
+        <button type="button" class="btn-ui btn-ghost" onclick="loadEpisodeCoverage(true)">Refresh</button>
+        <p id="episode-coverage-summary" class="muted text-sm">Loading…</p>
+        <div id="episode-coverage-seasons" class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3"></div>
+    </div>
+    {% endif %}
     <div class="glass-card edit-panel hidden rounded-3xl p-5 sm:p-6 lg:p-8 mb-6 sm:mb-8" data-panel="rescan">
         <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 mb-5 sm:mb-6">
             <div>
@@ -2099,7 +2108,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        const valid = ['details', 'content', 'subtitles', 'catalog', 'rescan'];
+        const valid = ['details', 'content', 'subtitles', 'coverage', 'catalog', 'rescan'];
         const hash = (location.hash || '').replace('#', '');
         if (valid.includes(hash)) {
             switchEditTab(hash, false);
@@ -2151,5 +2160,36 @@
         const d = new Date(el.dataset.date);
         if (!isNaN(d)) el.textContent = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     });
+</script>
+<script>
+    async function loadEpisodeCoverage(refresh = false) {
+        const summary = document.getElementById('episode-coverage-summary');
+        const seasons = document.getElementById('episode-coverage-seasons');
+        if (!summary || !seasons) return;
+        summary.textContent = 'Loading episode coverage…';
+        try {
+            const base = `/api/media/coverage/{{ tmdb_id }}?db_index={{ db_index }}` + (refresh ? '&refresh=true' : '');
+            const response = await fetch(base, { credentials: 'same-origin' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            summary.textContent = `${data.total_have || 0} / ${data.total_expected || 0} episodes uploaded · ${data.coverage_pct || 0}% coverage`;
+            seasons.innerHTML = '';
+            (data.seasons || []).forEach(season => {
+                const card = document.createElement('div');
+                card.className = 'quality-row rounded-2xl p-4';
+                const missing = (season.missing || []).join(', ') || 'None';
+                card.innerHTML = `<div class="font-bold mb-2">Season ${Number(season.n)} · ${Number(season.have)}/${Number(season.total)}</div><div class="muted text-sm">Missing episodes: ${missing}</div>`;
+                seasons.appendChild(card);
+            });
+            if (!data.seasons || !data.seasons.length) {
+                seasons.textContent = 'No expected episode list was returned by the metadata provider.';
+            }
+        } catch (error) {
+            summary.textContent = 'Could not load episode coverage. Try refreshing.';
+            seasons.textContent = '';
+            console.warn('Episode coverage failed', error);
+        }
+    }
+    document.addEventListener('DOMContentLoaded', () => { if (location.hash === '#coverage') loadEpisodeCoverage(); });
 </script>
 {% endblock %}
