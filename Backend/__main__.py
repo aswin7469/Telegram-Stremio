@@ -77,7 +77,13 @@ async def start_services():
         LOGGER.info("Initializing Multi Clients...")
         await initialize_clients()
         from Backend.helper.channel_ingestion import recover_live_ingestion
-        await recover_live_ingestion(StreamBot)
+        if botmod.Userbot is not None:
+            await recover_live_ingestion(botmod.Userbot, StreamBot)
+        else:
+            LOGGER.info(
+                "[LiveIngestion] Startup history recovery skipped: a user session is required "
+                "for Telegram channel history. Live updates remain enabled through the bot."
+            )
         if scan_manager.get_status().get("status") == "paused":
             scan_resume = await scan_manager.resume_interrupted(StreamBot)
             if scan_resume.get("ok"):

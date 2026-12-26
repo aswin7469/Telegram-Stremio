@@ -114,9 +114,9 @@ async def _record_recovery_progress(channel: str, message_id: int) -> None:
     )
 
 
-async def recover_live_ingestion(client) -> None:
-    """Catch up AUTH-channel media missed while the process was offline."""
-    if _db is None or client is None:
+async def recover_live_ingestion(history_client, processing_client=None) -> None:
+    """Catch up AUTH-channel media using a user session for history reads."""
+    if _db is None or history_client is None:
         return
     from Backend.helper.scan_manager import ScanManager
     recovery = ScanManager()
@@ -132,7 +132,7 @@ async def recover_live_ingestion(client) -> None:
         try:
             latest = 0
             chat_id = int(channel) if channel.lstrip("-").isdigit() else channel
-            async for item in client.get_chat_history(chat_id, limit=1):
+            async for item in history_client.get_chat_history(chat_id, limit=1):
                 latest = int(getattr(item, "id", 0) or 0)
                 break
             if latest <= 0:
@@ -150,14 +150,14 @@ async def recover_live_ingestion(client) -> None:
                 LOGGER.info("[LiveIngestion] Recovering %s missed message IDs %s-%s", channel, cursor + 1, latest)
                 for first in range(cursor + 1, latest + 1, 100):
                     ids = list(range(first, min(first + 100, latest + 1)))
-                    messages = await client.get_messages(chat_id, ids)
+                    messages = await history_client.get_messages(chat_id, ids)
                     if not isinstance(messages, list):
                         messages = [messages]
                     for message in sorted(
                         (m for m in messages if m is not None and not getattr(m, "empty", False)),
                         key=lambda m: int(m.id),
                     ):
-                        await recovery._handle_message(client, message, chat_id)
+                        await recovery._handle_message(processing_client or history_client, message, chat_id)
                         await _record_recovery_progress(channel, int(message.id))
                     # Deleted / inaccessible message IDs are also passed by the cursor.
                     await _record_recovery_progress(channel, ids[-1])

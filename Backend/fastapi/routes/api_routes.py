@@ -192,24 +192,43 @@ async def list_media_api(
                 "total_pages": (total + page_size - 1) // page_size,
                 key: result["results"],
             }
+        elif sort_by == "modified":
+            # Use the indexed, bounded library query from the CaitlinStream fork.
+            # It avoids deep array-path sorts on TV season/episode documents.
+            from Backend.helper.media_library import list_library
+            resp = await list_library(
+                db, media_type=media_type, page=page, page_size=page_size,
+                custom=custom, review=review, projection=_LIST_PROJECTION,
+            )
         else:
             sort_fields = {
                 "size": [("telegram.size", "desc")],
                 "modified": [("updated_on", "desc")],
                 "added": [("telegram.date_added", "desc")],
             }
-            if media_type == "movie":
-                resp = await db.sort_movies(sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
-            else:
-                tv_sort_fields = {
-                    "size": [("seasons.episodes.telegram.size", "desc")],
-                    "modified": [("updated_on", "desc")],
-                    "added": [("seasons.episodes.telegram.date_added", "desc")],
-                }
-                resp = await db.sort_tv_shows(tv_sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+            try:
+                if media_type == "movie":
+                    resp = await db.sort_movies(sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+                else:
+                    tv_sort_fields = {
+                        "size": [("seasons.episodes.telegram.size", "desc")],
+                        "modified": [("updated_on", "desc")],
+                        "added": [("seasons.episodes.telegram.date_added", "desc")],
+                    }
+                    resp = await db.sort_tv_shows(tv_sort_fields[sort_by], page, page_size, extra_filter=extra_filter, projection=_LIST_PROJECTION)
+            except Exception:
+                if media_type != "tv":
+                    raise
+                LOGGER.exception("[MediaManagement] TV sort '%s' failed; retrying with indexed modified sort.", sort_by)
+                from Backend.helper.media_library import list_library
+                resp = await list_library(
+                    db, media_type="tv", page=page, page_size=page_size,
+                    custom=custom, review=review, projection=_LIST_PROJECTION,
+                )
         _resolve_covers(resp.get(key))
         return resp
     except Exception as e:
+        LOGGER.exception("[MediaManagement] Failed to list %s (page=%s, sort=%s)", media_type, page, sort_by)
         raise HTTPException(status_code=500, detail=str(e))
 
 async def delete_media_api(
