@@ -1686,6 +1686,11 @@ class Database:
         incoming_group_key = quality_to_update.get("group_key")
         replace_mode = SettingsManager.current().replace_mode
 
+        #----- Range imports keep every file, never replacing one another
+        if status and status.get("preserve_quality_variants"):
+            existing_qualities = [q for q in existing_qualities if q.get("id") != quality_to_update.get("id")]
+            return existing_qualities + [quality_to_update]
+
         if incoming_group_key:
             #----- Incoming is a split part.
             if replace_mode:
