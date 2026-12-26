@@ -1,4 +1,5 @@
 from datetime import datetime
+from html import escape
 
 from pyrogram import Client, enums, filters
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -14,11 +15,84 @@ def _currency_symbol(code):
 
 
 
+#----- Request deep link from the website: only users with access can trigger a request
+async def _handle_web_request(message: Message, payload: str) -> bool:
+    """True when the request was handled; False falls through to the normal /start menu
+    (which shows plans / access options to users without access)."""
+    from Backend.helper.web_requests import parse_payload, user_can_request
+    parsed = parse_payload(payload)
+    if not parsed:
+        await message.reply_text("This request link is not valid.", quote=True)
+        return True
+    user_id = message.from_user.id if message.from_user else None
+    if not user_id or not await user_can_request(user_id):
+        await message.reply_text(
+            "🔒 <b>Requests are for subscribers</b>\n\nYou need an active subscription to request titles. "
+            "Choose an option below to get access.",
+            quote=True, parse_mode=enums.ParseMode.HTML,
+        )
+        return False
+    if not parsed["episode"]:
+        from Backend.helper.web_requests import upcoming_ott_date
+        from Backend.helper.ott_radar import _short_date
+        due = await upcoming_ott_date(parsed["media_id"])
+        if due:
+            await message.reply_text(
+                f"📅 <b>Not requestable yet</b>\n\nThis title releases on OTT on <b>{escape(_short_date(due))}</b>. "
+                "Requests open after the OTT release.",
+                quote=True, parse_mode=enums.ParseMode.HTML,
+            )
+            return True
+    try:
+        from Backend.helper.stream_requests import queue_stream_request
+        result = await queue_stream_request(parsed["media_id"], parsed["media_type"], {"user_id": user_id})
+    except Exception as exc:
+        LOGGER.error(f"Web request hand-off failed: {exc}")
+        await message.reply_text("⚠️ Could not submit the request right now. Please try again later.", quote=True)
+        return True
+    title = escape(str(result.get("title") or "Your selected title"))
+    reason = result.get("reason")
+    code = ""
+    if parsed["episode"]:
+        try:
+            season, episode = parsed["media_id"].rsplit(":", 2)[-2:]
+            code = f" · S{int(season):02d}E{int(episode):02d}"
+        except (ValueError, TypeError):
+            code = ""
+    card = f"\n\n🎬 <b>{title}</b>{code}"
+    # Same wording as the page shown when a request is sent from inside Stremio.
+    if reason in ("created", "added", "reopened"):
+        text = (
+            "✅ <b>Request sent to the admins</b>\n\n"
+            "Your request has been delivered. We’ll review it and you’ll receive a Telegram message "
+            "when the title is added." + card +
+            "\n\n📨 Keep Telegram available — we’ll message you when the admins mark it as added."
+        )
+    elif reason == "already_available":
+        text = ("✅ <b>Already in your library</b>\n\nGood news — this title or requested episode is already "
+                "available. Head back to Stremio and try again." + card)
+    elif reason == "banned":
+        text = "🚫 <b>Requests are disabled</b>\n\nAdmins aren’t accepting requests for this title." + card
+    elif reason == "metadata_unresolved":
+        text = ("⚠️ <b>Couldn’t identify this title</b>\n\nWe couldn’t verify the title details, so no "
+                "request was sent. Please try again later.")
+    elif result.get("ok"):
+        text = "✅ <b>Request received</b>" + card
+    else:
+        text = ("⚠️ <b>Request couldn’t be sent</b>\n\nSomething went wrong while submitting your request. "
+                "Please try again later.")
+    await message.reply_text(text, quote=True, parse_mode=enums.ParseMode.HTML)
+    return True
+
+
 #----- /start: hand out the Stremio addon link, gated by subscription state
 @Client.on_message(filters.command('start') & filters.private, group=10)
 async def send_start_message(client: Client, message: Message):
     try:
         user_id = (message.from_user.id if message.from_user else None) or (message.sender_chat.id if message.sender_chat else None) or message.chat.id
+        payload = message.command[1] if len(message.command or []) > 1 else ""
+        if payload.startswith("req-") and await _handle_web_request(message, payload):
+            return
         base_url = SettingsManager.current().base_url
         addon_url = f"{base_url}/stremio/manifest.json"
 
