@@ -2228,20 +2228,47 @@ def _scan_client():
 
 #----- Configured AUTH channels with friendly names for the picker
 async def get_tools_channels_api() -> dict:
-    channels = list(SettingsManager.current().auth_channels)
+    settings = SettingsManager.current()
+    grouped: dict[str, dict] = {}
+
+    def add_channel(raw, kind: str, selectable: bool = True):
+        value = str(raw or "").strip()
+        if not value:
+            return
+        key = value.replace("-100", "").lstrip("@")
+        entry = grouped.get(key)
+        if entry is None:
+            entry = {"id": value, "name": value, "kinds": [], "selectable": selectable}
+            grouped[key] = entry
+        if kind not in entry["kinds"]:
+            entry["kinds"].append(kind)
+        if kind == "Skip":
+            entry["selectable"] = False
+        elif "Skip" not in entry["kinds"]:
+            entry["selectable"] = bool(entry["selectable"] or selectable)
+
+    for channel in settings.auth_channels:
+        add_channel(channel, "AUTH")
+    for channel in settings.manual_channels:
+        add_channel(channel, "Manual-add")
+    if settings.skip_channel:
+        add_channel(settings.skip_channel, "Skip", selectable=False)
+
     client = _scan_client()
 
-    async def _resolve(ch):
-        name = str(ch)
+    async def resolve(entry):
+        channel_id = entry["id"]
         try:
             if client is not None:
-                chat = await client.get_chat(int(ch) if str(ch).lstrip("-").isdigit() else ch)
-                name = getattr(chat, "title", None) or getattr(chat, "first_name", None) or str(ch)
-        except Exception as e:
-            LOGGER.warning(f"[Tools] Could not resolve channel {ch}: {e}")
-        return {"id": str(ch), "name": name}
+                chat = await client.get_chat(int(channel_id) if str(channel_id).lstrip("-").isdigit() else channel_id)
+                entry["name"] = getattr(chat, "title", None) or getattr(chat, "first_name", None) or channel_id
+        except Exception as exc:
+            LOGGER.warning(f"[Tools] Could not resolve channel {channel_id}: {exc}")
+        kinds = entry.pop("kinds")
+        entry["kind"] = "Skip" if "Skip" in kinds else " · ".join(kinds)
+        return entry
 
-    return {"status": "success", "data": await asyncio.gather(*(_resolve(ch) for ch in channels))}
+    return {"status": "success", "data": await asyncio.gather(*(resolve(entry) for entry in grouped.values()))}
 
 
 #----- ── Manual upload session (web replacement for the /set bot command) ──

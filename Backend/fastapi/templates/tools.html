@@ -1001,15 +1001,21 @@ async function loadChannels() {
             list.innerHTML = `<div class="hint">No AUTH channels configured. Add them in <a href="/admin/settings" style="color:var(--primary)">Settings</a>.</div>`;
             return;
         }
-        list.innerHTML = channels.map(c => `
-            <label class="chip" data-id="${escapeHtmlAttr(c.id)}">
-                <input type="checkbox" value="${escapeHtmlAttr(c.id)}" onchange="onChipChange(this)">
-                <span class="min-w-0">
-                    <span class="c-name block">${escapeHtml(c.name)}</span>
-                    <span class="c-id">${escapeHtml(c.id)}</span>
-                </span>
-            </label>
-        `).join('');
+        const groups = ['AUTH', 'Manual-add', 'Skip'];
+        list.innerHTML = groups.map(kind => {
+            const items = channels.filter(c => String(c.kind || '').split(' · ').includes(kind));
+            if (!items.length) return '';
+            return `<div class="hint" style="margin:.45rem 0 .2rem;font-weight:700">${kind === 'AUTH' ? 'AUTH channels' : kind === 'Manual-add' ? 'Manual-add channels' : 'Skip channel'}</div>` +
+                items.map(c => `
+                    <label class="chip ${c.selectable === false ? 'opacity-60' : ''}" data-id="${escapeHtmlAttr(c.id)}">
+                        <input type="checkbox" value="${escapeHtmlAttr(c.id)}" onchange="onChipChange(this)" ${c.selectable === false ? 'disabled' : ''}>
+                        <span class="min-w-0">
+                            <span class="c-name block">${escapeHtml(c.name)}</span>
+                            <span class="c-id">${escapeHtml(c.id)}${c.selectable === false ? ' · excluded from scanning' : ''}</span>
+                        </span>
+                    </label>
+                `).join('');
+        }).join('');
     } catch (e) {
         list.innerHTML = `<div class="hint" style="color:var(--danger)">Failed to load channels.</div>`;
     }
@@ -1019,13 +1025,13 @@ function onChipChange(input) {
     input.closest('.chip').classList.toggle('selected', input.checked);
 }
 function selectAllChannels(state) {
-    document.querySelectorAll('#channel-list input[type=checkbox]').forEach(cb => {
+    document.querySelectorAll('#channel-list input[type=checkbox]:not(:disabled)').forEach(cb => {
         cb.checked = state;
         onChipChange(cb);
     });
 }
 function getSelectedChannels() {
-    return [...document.querySelectorAll('#channel-list input[type=checkbox]:checked')].map(cb => cb.value);
+    return [...document.querySelectorAll('#channel-list input[type=checkbox]:checked:not(:disabled)')].map(cb => cb.value);
 }
 
 /* ─────────────── Scan control ─────────────── */
