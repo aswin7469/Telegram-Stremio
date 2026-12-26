@@ -449,10 +449,9 @@
             </div>
         </div>
 
-        <hr class="divider">
         <label class="toggle-wrap" style="margin-bottom:.75rem">
             <input type="checkbox" class="toggle-input" id="pictorium_poster_enabled" {% if settings.pictorium_poster_enabled %}checked{% endif %} onchange="toggleSimplePosterProvider('pictorium')">
-            <span class="toggle-track"></span><span class="toggle-label"><strong>Pictorium</strong></span>
+            <span class="toggle-track"></span><span class="toggle-label"><strong>Pictorium</strong><span style="color:var(--text-sec);font-size:0.8rem;display:block">Uses your configured Pictorium endpoint to resolve poster artwork for movies and series.</span></span>
         </label>
         <div id="pictorium-poster-wrap" style="margin-bottom:1.25rem;{% if not settings.pictorium_poster_enabled %}display:none{% endif %}">
             <label class="s-label" for="pictorium_poster_url">Pictorium API / poster URL</label>
@@ -460,7 +459,7 @@
         </div>
         <label class="toggle-wrap" style="margin-bottom:.75rem">
             <input type="checkbox" class="toggle-input" id="posterplus_poster_enabled" {% if settings.posterplus_poster_enabled %}checked{% endif %} onchange="toggleSimplePosterProvider('posterplus')">
-            <span class="toggle-track"></span><span class="toggle-label"><strong>Poster Plus</strong></span>
+            <span class="toggle-track"></span><span class="toggle-label"><strong>Poster Plus</strong><span style="color:var(--text-sec);font-size:0.8rem;display:block">Uses your PosterPlus API or poster URL template for title artwork.</span></span>
         </label>
         <div id="posterplus-poster-wrap" style="margin-bottom:1.25rem;{% if not settings.posterplus_poster_enabled %}display:none{% endif %}">
             <label class="s-label" for="posterplus_poster_url">Poster Plus API / poster URL</label>
@@ -969,6 +968,23 @@ document.addEventListener('DOMContentLoaded', sessLoadStatus);
                 onclick="clearSingleChannel('announcement_channel')" title="Remove">
                 <i class="fa-solid fa-xmark"></i>
             </button>
+        </div>
+        <div style="margin-top:1.25rem">
+            <label class="s-label" for="announcement_poster_provider">ANNOUNCEMENT POSTER PROVIDER</label>
+            {% set announcement_provider = settings.announcement_poster_provider or 'listing' %}
+            <select id="announcement_poster_provider" class="s-input">
+                <option value="listing" {% if announcement_provider == 'listing' %}selected{% endif %}>Use stream listing provider</option>
+                <option value="default" {% if announcement_provider == 'default' %}selected{% endif %}>Default metadata artwork</option>
+                <option value="pictorium" {% if announcement_provider == 'pictorium' %}selected{% endif %}>Pictorium</option>
+                <option value="posterplus" {% if announcement_provider == 'posterplus' %}selected{% endif %}>PosterPlus</option>
+                <option value="spatial" {% if announcement_provider == 'spatial' %}selected{% endif %}>SpatialPosters</option>
+                <option value="better" {% if announcement_provider == 'better' %}selected{% endif %}>BetterPoster</option>
+                <option value="rpdb" {% if announcement_provider == 'rpdb' %}selected{% endif %}>RPDB</option>
+                <option value="fanart" {% if announcement_provider == 'fanart' %}selected{% endif %}>Fanart.tv</option>
+            </select>
+            <p style="font-size:0.78rem;color:var(--text-sec);margin-top:0.4rem">
+                Choose artwork specifically for announcement cards. “Use stream listing provider” follows the active listing-provider settings; individual choices override that selection.
+            </p>
         </div>
     </div>
 </div>
@@ -1852,6 +1868,7 @@ async function saveSettings() {
         manual_channels:               collectList('manual_channels'),
         announce_new_content:          document.getElementById('announce_new_content').checked,
         announcement_channel:          (function(){const el=document.getElementById('announcement_channel');return el.dataset.id||extractChannelId(el.value.trim());})(),
+        announcement_poster_provider:   document.getElementById('announcement_poster_provider').value,
         skip_channel:                  (function(){const el=document.getElementById('skip_channel');return el.dataset.id||extractChannelId(el.value.trim());})(),
         delete_on_metadata_fail:       document.getElementById('delete_on_metadata_fail').checked,
         low_quality_upload_mode:       document.getElementById('low_quality_upload_mode').value,

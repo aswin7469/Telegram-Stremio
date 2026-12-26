@@ -65,6 +65,7 @@ _DEFAULTS: Dict[str, Any] = {
     "channel_titles": {},
     "announce_new_content": False,
     "announcement_channel": "",
+    "announcement_poster_provider": "listing",
     "skip_channel": "",
     "delete_on_metadata_fail": False,
     "better_poster_enabled": False,
@@ -238,6 +239,11 @@ class Settings:
     @property
     def announcement_channel(self) -> str:
         return str(self._d.get("announcement_channel") or "").strip()
+
+    @property
+    def announcement_poster_provider(self) -> str:
+        value = str(self._d.get("announcement_poster_provider") or "listing").strip().lower()
+        return value if value in {"listing", "default", "pictorium", "posterplus", "spatial", "better", "rpdb", "fanart"} else "listing"
 
     @property
     def skip_channel(self) -> str:

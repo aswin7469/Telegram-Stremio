@@ -99,9 +99,27 @@ def _build_markup(info: dict, include_addon: bool = True):
 
 
 async def announcement_image_url(info: dict, audience: str = "announcement") -> str:
+    settings = SettingsManager.current()
     fallback = info.get("backdrop") or info.get("poster")
+    provider = settings.announcement_poster_provider
+    if provider == "listing":
+        # Follow the configured stream/listing provider priority, including Fanart
+        # when it is the only enabled artwork source.
+        provider = None
+        if (settings.fanart_enabled and not settings.pictorium_poster_enabled
+                and not settings.posterplus_poster_enabled and not settings.spatial_poster_enabled
+                and not settings.better_poster_enabled and not settings.rpdb_enabled):
+            provider = "fanart"
+    elif provider == "fanart":
+        from Backend.helper.fanart import fanart_artwork
+        try:
+            art = await fanart_artwork(info.get("imdb_id"), info.get("tmdb_id"), info.get("media_type"))
+            return art.get("poster") or art.get("background") or fallback or ""
+        except Exception as exc:
+            LOGGER.warning(f"Announcement Fanart lookup failed: {exc}")
+            return fallback or ""
     return _poster_url(info.get("imdb_id"), fallback, tmdb_id=info.get("tmdb_id"),
-                       media_type=info.get("media_type", "movie"))
+                       media_type=info.get("media_type", "movie"), provider=provider)
 
 
 async def announcement_photo(url: str) -> BytesIO:
@@ -122,7 +140,7 @@ async def _announce(info: dict) -> None:
         return
 
     caption = _build_caption(info)
-    poster = info.get("backdrop") or info.get("poster")
+    poster = await announcement_image_url(info)
     markup = _build_markup(info)
 
     try:

@@ -1968,6 +1968,11 @@ async def update_settings_api(payload: dict) -> dict:
         del payload["session_secret"]
 
     #----- Type coercion and validation
+    if "announcement_poster_provider" in payload:
+        provider = str(payload["announcement_poster_provider"] or "listing").strip().lower()
+        if provider not in {"listing", "default", "pictorium", "posterplus", "spatial", "better", "rpdb", "fanart"}:
+            raise HTTPException(status_code=400, detail="Unknown announcement poster provider.")
+        payload["announcement_poster_provider"] = provider
     bool_keys = {"replace_mode", "allow_user_uploads", "allow_multipart_video", "advanced_file_filtering", "allow_unknown_resolution", "duplicate_protection", "hide_catalog", "subscription", "show_proxy_and_non_proxy_both", "mediaflow_proxy", "announce_new_content", "delete_on_metadata_fail", "better_poster_enabled", "rpdb_enabled", "spatial_poster_enabled", "fanart_enabled", "fanart_shuffle", "fanart_low_res_poster", "low_quality_auto_replace", "low_quality_auto_replace_delete_file"}
     if "ingestion_resolutions" in payload:
         from Backend.helper.resolution_policy import RESOLUTIONS
