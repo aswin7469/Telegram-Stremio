@@ -177,10 +177,20 @@ def build_cleanup_caption(message, metadata_info: dict) -> str:
         if link:
             filename_html = html.escape(full_filename, quote=False)
             link_label = "IMDb" if "imdb.com" in link.lower() else "TMDb"
+            title = str(metadata_info.get("title") or metadata_info.get("title_english") or "").strip()
+            year = metadata_info.get("release_year") or metadata_info.get("year")
+            display_title = f"{title} ({year})" if title and year else title
+            if metadata_info.get("media_type") in ("tv", "series"):
+                season = metadata_info.get("season_number")
+                episode = metadata_info.get("episode_number")
+                if season is not None and episode is not None:
+                    display_title = f"{display_title} · S{int(season):02d}E{int(episode):02d}"
+            if display_title:
+                filename_html = f"{html.escape(display_title, quote=False)}\\n{filename_html}"
             return (
-                f"{filename_html}\n\n"
-                f"Size: {html.escape(str(size), quote=False)}\n"
-                f"DB: {html.escape(str(db_name), quote=False)}\n\n"
+                f"{filename_html}\\n\\n"
+                f"Size: {html.escape(str(size), quote=False)}\\n"
+                f"DB: {html.escape(str(db_name), quote=False)}\\n\\n"
                 f'<a href="{html.escape(link, quote=True)}">{link_label}</a>'
             )
     base = (getattr(message, "caption", None) or getattr(media, "file_name", None) or "")
@@ -199,7 +209,7 @@ async def stamp_caption_with_id(message, metadata_info: dict) -> bool:
         new_caption = build_cleanup_caption(message, metadata_info) if settings.cleanup_captions else caption_with_id(base, metadata_info)
         if not new_caption:
             return False
-        await edit_message(message.chat.id, message.id, new_caption)
+        await edit_message(message.chat.id, message.id, new_caption, client=getattr(message, "_client", None))
         return True
     except Exception as e:
         LOGGER.warning(f"[Caption] Could not stamp id on message {getattr(message, 'id', '?')}: {e}")
