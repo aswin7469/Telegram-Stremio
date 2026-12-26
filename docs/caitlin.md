@@ -64,6 +64,7 @@ Features and behaviour changes on the `caitlin` branch, on top of the [upstream 
 
 ## 🛠️ Operations
 
+- 🌍 **DC-aware bot streaming:** prefers bots in the file's DC, then nearby DCs, then the rest
 - 🧾 **Log channel** served by a separate bot
 - ⏸️ **Maintenance pauses while users are online** and resumes after five idle minutes
 - 🔍 **Low-quality scan** runs at startup and every 24 hours (it only reports, nothing is deleted)

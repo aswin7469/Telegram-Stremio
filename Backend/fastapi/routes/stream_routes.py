@@ -21,6 +21,7 @@ from Backend.helper import own_bots, thumb_cache
 from Backend.helper.cf_stream import cf_stream_url
 from Backend.helper.custom_dl import ACTIVE_STREAMS, RECENT_STREAMS, ByteStreamer, drop_streamer, get_streamer, range_plan
 from Backend.helper.custom_dl import _streamers as _streamer_by_client
+from Backend.helper.dc_routing import rank_clients
 from Backend.helper.encrypt import decode_string, encode_string
 from Backend.helper.pyro import get_thumb_download_target
 from Backend.helper.settings_manager import SettingsManager
@@ -139,27 +140,16 @@ def _clients() -> dict:
     return _pool.get() or multi_clients
 
 
-#----- Pick the least-loaded client, preferring the target DC, round-robin on ties
-def select_best_client(target_dc: int) -> int:
+#----- Rank the active bots for a file's DC (see Backend/helper/dc_routing.py)
+def _ranked_clients(target_dc: int) -> list:
     global _rr_counter
-    clients = _clients()
+    _rr_counter += 1
+    return rank_clients(_clients(), target_dc, client_dc_map, work_loads, client_failures, _rr_counter)
 
-    def _score(idx: int) -> int:
-        return work_loads.get(idx, 0) + 3 * client_failures.get(idx, 0)
 
-    if target_dc > 0:
-        matching = [idx for idx, dc in client_dc_map.items() if dc == target_dc and idx in clients]
-    else:
-        matching = []
-    if not matching:
-        matching = list(clients.keys())
-    if not matching:
-        return 0
-    min_score = min(_score(i) for i in matching)
-    tied = sorted(i for i in matching if _score(i) == min_score)
-    selected = tied[_rr_counter % len(tied)]
-    _rr_counter = (_rr_counter + 1) % max(len(clients), 1)
-    return selected
+def select_best_client(target_dc: int) -> int:
+    ranked = _ranked_clients(target_dc)
+    return ranked[0] if ranked else 0
 
 
 #----- Periodically decay recorded client failure counters
@@ -201,6 +191,21 @@ async def _db_client(fetch):
     index = select_best_client(0)
     streamer = _get_streamer(_clients()[index], index)
     return index, streamer, await fetch(streamer)
+
+
+#----- The file's DC is only known after a first lookup, so move to a better bot then
+async def _route_by_dc(index, streamer, result, file_dc: int, fetch):
+    if index == USERBOT_CLIENT_INDEX:
+        return index, streamer, result
+    best = select_best_client(file_dc)
+    if best == index:
+        return index, streamer, result
+    try:
+        best_streamer = _get_streamer(_clients()[best], best)
+        return best, best_streamer, await fetch(best_streamer)
+    except Exception as e:
+        LOGGER.warning("DC %s bot %s could not open the file, keeping bot %s: %s", file_dc, best, index, e)
+        return index, streamer, result
 
 
 #----- Resolve a stream title from the TTL cache, DB, or the decoded URL name
@@ -491,7 +496,12 @@ async def stream_handler(request: Request, token: str, id: str, name: str, token
 
 #----- Stream a single Telegram file, with optional multi-client parallelism
 async def media_streamer(request: Request, chat_id: int, msg_id: int, token: str, token_data: dict = None, stream_id_hash: str = None):
-    index, streamer, file_id = await _db_client(lambda s: s.get_file_properties(chat_id=chat_id, message_id=msg_id))
+    def fetch(s):
+        return s.get_file_properties(chat_id=chat_id, message_id=msg_id)
+
+    index, streamer, file_id = await _db_client(fetch)
+    if request.method != "HEAD":
+        index, streamer, file_id = await _route_by_dc(index, streamer, file_id, file_id.dc_id, fetch)
     file_size = file_id.file_size
     range_header = request.headers.get("Range", "")
     start, end = parse_range_header(range_header, file_size)
@@ -521,7 +531,7 @@ async def media_streamer(request: Request, chat_id: int, msg_id: int, token: str
     extra_clients_for_stream = []
     clients = _clients()
     if parallelism > 1 and len(clients) > 1:
-        other_indices = sorted((i for i in clients if i != index), key=lambda i: work_loads.get(i, 0))
+        other_indices = [i for i in _ranked_clients(file_id.dc_id) if i != index]
 
         async def _get_extra_file_id(ec_idx: int):
             ec_client = clients[ec_idx]
@@ -560,7 +570,13 @@ async def media_streamer(request: Request, chat_id: int, msg_id: int, token: str
 
 #----- Stream media reconstructed from multiple split parts
 async def virtual_media_streamer(request: Request, parts_payload: list, token: str, token_data: dict = None, stream_id_hash: str = None):
-    index, streamer, (parts, file_size) = await _db_client(lambda s: resolve_virtual_parts(parts_payload, s))
+    def fetch(s):
+        return resolve_virtual_parts(parts_payload, s)
+
+    index, streamer, (parts, file_size) = await _db_client(fetch)
+    if parts and request.method != "HEAD":
+        index, streamer, (parts, file_size) = await _route_by_dc(
+            index, streamer, (parts, file_size), parts[0]["file_id"].dc_id, fetch)
     if not parts or file_size <= 0:
         raise HTTPException(status_code=404, detail="Split media parts not found")
 
