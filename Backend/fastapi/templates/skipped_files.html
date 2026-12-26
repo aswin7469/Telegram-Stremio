@@ -10,9 +10,15 @@
   .sk-chip.active { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
   .sk-tools { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: 1rem 0; }
   .sk-tools .field { flex: 1 1 240px; min-width: 0; }
+  .sk-bulkgrp { display: flex; flex-direction: column; gap: .4rem; align-items: stretch; }
+  .sk-bulkgrp .sk-bulkrow { display: flex; gap: .4rem; }
+  .sk-bulkgrp .sk-bulkrow button { flex: 1 1 0; white-space: nowrap; }
+  .sk-bulkgrp .sk-bulkrow[hidden] { display: none; }
+  @media (max-width: 640px) { .sk-bulkgrp { flex: 1 1 100%; } }
   .sk-list { display: flex; flex-direction: column; gap: .6rem; }
   .sk-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .75rem; align-items: start; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
   .sk-row input[type=checkbox] { margin-top: .3rem; }
+  .sk-row.is-busy { opacity: .45; pointer-events: none; }
   .sk-name { font-weight: 500; font-size: .92rem; word-break: break-word; }
   .sk-caption { font-size: .8rem; color: var(--text-sec); word-break: break-word; }
   .sk-meta { display: flex; flex-wrap: wrap; gap: .35rem .9rem; font-size: .78rem; color: var(--text-sec); margin-top: .35rem; }
@@ -67,7 +73,13 @@
   <div class="sk-tools">
     <input id="sk-search" type="search" class="field px-3 py-2 text-sm" placeholder="Search file name, reason or channel" autocomplete="off" maxlength="200">
     <label class="text-sm muted flex items-center gap-2"><input type="checkbox" id="sk-all"> Select page</label>
-    <button id="sk-bulk" class="btn-ghost px-4 py-2 text-sm" disabled><i class="fa-solid fa-xmark"></i> Dismiss selected (<span id="sk-selcount">0</span>)</button>
+    <div class="sk-bulkgrp">
+      <div id="sk-bulkrow" class="sk-bulkrow" hidden>
+        <button id="sk-bulk-retry" class="btn-ghost px-4 py-2 text-sm"><i class="fa-solid fa-rotate-right" style="color:var(--ok)"></i> Retry selected</button>
+        <button id="sk-bulk-fix" class="btn-ghost px-4 py-2 text-sm"><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--primary)"></i> Fix with ID</button>
+      </div>
+      <button id="sk-bulk" class="btn-ghost px-4 py-2 text-sm" disabled><i class="fa-solid fa-xmark"></i> Dismiss selected (<span id="sk-selcount">0</span>)</button>
+    </div>
   </div>
 
   <div id="sk-list" class="sk-list"></div>
@@ -81,9 +93,12 @@
     <label for="sk-fix-id">IMDb or TMDB id (or link)</label>
     <input id="sk-fix-id" class="field px-3 py-2 text-sm" placeholder="tt1234567 or 12345" autocomplete="off" maxlength="200" required>
     <label class="flex items-center gap-2" style="color:var(--text)"><input type="checkbox" id="sk-fix-series"> This is a series episode</label>
+    <p id="sk-fix-bulknote" class="sk-caption mt-1" hidden>Season and episode are read from each file's own name (e.g. S01E05). Files without one are reported as failed.</p>
+    <div id="sk-fix-ep-wrap">
     <div id="sk-fix-ep" class="grid grid-cols-2 gap-3" hidden>
       <div><label for="sk-fix-season">Season</label><input id="sk-fix-season" type="number" min="0" class="field px-3 py-2 text-sm"></div>
       <div><label for="sk-fix-episode">Episode</label><input id="sk-fix-episode" type="number" min="1" class="field px-3 py-2 text-sm"></div>
+    </div>
     </div>
     <div class="flex justify-end gap-2 mt-5">
       <button type="button" id="sk-fix-cancel" class="btn-ghost px-4 py-2 text-sm">Cancel</button>
@@ -96,7 +111,7 @@
 (() => {
   const PER_PAGE = 50;
   const REFRESH_MS = 15000;
-  const state = { page: 1, reason: '', q: '', items: [], total: 0, selected: new Set(), fixId: null, busy: false };
+  const state = { page: 1, reason: '', q: '', items: [], total: 0, selected: new Set(), fixId: null, fixIds: [], busy: false };
   const $ = id => document.getElementById(id);
 
   //----- Only Telegram links become hrefs
@@ -166,6 +181,7 @@
     const visible = state.items.map(i => i.id);
     $('sk-selcount').textContent = state.selected.size;
     $('sk-bulk').disabled = state.selected.size === 0;
+    $('sk-bulkrow').hidden = state.selected.size < 2;
     $('sk-all').checked = visible.length > 0 && visible.every(id => state.selected.has(id));
   }
 
@@ -246,6 +262,9 @@
     const it = state.items.find(i => i.id === id);
     if (!it) return;
     state.fixId = id;
+    state.fixIds = [];
+    $('sk-fix-ep-wrap').hidden = false;
+    $('sk-fix-bulknote').hidden = true;
     $('sk-fix-name').textContent = it.name || '';
     $('sk-fix-id').value = '';
     const series = looksLikeSeries(it);
@@ -258,8 +277,96 @@
     $('sk-fix-id').focus();
   }
 
+  function episodeFrom(it) {
+    const m = /S(\d{1,2})\s*[._ -]?E(\d{1,4})/i.exec(`${it.name || ''} ${it.caption || ''}`);
+    return m ? { season: Number(m[1]), episode: Number(m[2]) } : null;
+  }
+
+  function openBulkFix() {
+    const items = state.items.filter(i => state.selected.has(i.id));
+    if (items.length < 2) return;
+    state.fixId = null;
+    state.fixIds = items.map(i => i.id);
+    $('sk-fix-name').textContent = `${items.length} selected files — the same ID is applied to all of them`;
+    $('sk-fix-id').value = '';
+    $('sk-fix-series').checked = items.every(looksLikeSeries);
+    $('sk-fix-ep').hidden = true;                  // season/episode come from each file name
+    $('sk-fix-ep-wrap').hidden = true;
+    $('sk-fix-bulknote').hidden = false;
+    $('sk-fix').showModal();
+    $('sk-fix-id').focus();
+  }
+
+  async function runBulk(ids, what, call, onProgress) {
+    state.busy = true;
+    document.querySelectorAll('.sk-row').forEach(row => row.classList.add('is-busy'));
+    let ok = 0; const failed = [];
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        onProgress(i + 1, ids.length);
+        const it = state.items.find(x => x.id === ids[i]) || {};
+        try {
+          const data = await call(ids[i], it);
+          if (data.status === 'success') { ok++; state.selected.delete(ids[i]); }
+          else failed.push(`${(it.name || ids[i]).slice(0, 40)}: ${(data.reason && data.reason.label) || 'not matched'}`);
+        } catch (e) {
+          failed.push(`${(it.name || ids[i]).slice(0, 40)}: ${e.message}`);
+        }
+      }
+    } finally {
+      state.busy = false;
+      document.querySelectorAll('.sk-row').forEach(row => row.classList.remove('is-busy'));
+    }
+    const msg = `${ok} added${failed.length ? `, ${failed.length} failed` : ''}.` + (failed.length ? ` ${failed.slice(0, 3).join(' · ')}${failed.length > 3 ? ' …' : ''}` : '');
+    showToast(msg, failed.length ? (ok ? 'info' : 'error') : 'success', what, failed.length ? 7000 : 4000);
+    load();
+  }
+
+  async function submitBulkFix() {
+    const raw = $('sk-fix-id').value.trim();
+    if (!raw) { showToast('Enter an IMDb or TMDB id.', 'error', 'Fix with ID'); return; }
+    const asSeries = $('sk-fix-series').checked;
+    const ids = state.fixIds.slice();
+    const btn = $('sk-fix-save');
+    btn.disabled = true;
+    const label = btn.innerHTML;
+    $('sk-fix').close();
+    $('sk-bulk-fix').disabled = true;
+    try {
+      await runBulk(ids, 'Fix with ID', (id, it) => {
+        const body = { id: raw };
+        if (asSeries) {
+          const ep = episodeFrom(it);
+          if (!ep) throw new Error('no season/episode found in the file name');
+          body.season = ep.season; body.episode = ep.episode;
+        }
+        return api(`/api/admin/skipped/${encodeURIComponent(id)}/fix`, { method: 'POST', body: JSON.stringify(body) });
+      }, (n, t) => { $('sk-bulk-fix').textContent = `Fixing ${n}/${t}…`; });
+    } finally {
+      btn.disabled = false; btn.innerHTML = label;
+      $('sk-bulk-fix').disabled = false;
+      $('sk-bulk-fix').innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" style="color:var(--primary)"></i> Fix with ID';
+      state.fixIds = [];
+    }
+  }
+
+  async function bulkRetry() {
+    const ids = [...state.selected];
+    if (ids.length < 2) return;
+    const btn = $('sk-bulk-retry');
+    btn.disabled = true;
+    try {
+      await runBulk(ids, 'Retry', id => api(`/api/admin/skipped/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+        (n, t) => { btn.textContent = `Retrying ${n}/${t}…`; });
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-rotate-right" style="color:var(--ok)"></i> Retry selected';
+    }
+  }
+
   async function submitFix(ev) {
     ev.preventDefault();
+    if (state.fixIds.length) return submitBulkFix();
     const body = { id: $('sk-fix-id').value.trim() };
     if ($('sk-fix-series').checked) {
       body.season = $('sk-fix-season').value;
@@ -332,8 +439,10 @@
       showToast(e.message, 'error', 'Error');
     }
   });
+  $('sk-bulk-fix').addEventListener('click', openBulkFix);
+  $('sk-bulk-retry').addEventListener('click', bulkRetry);
   $('sk-refresh').addEventListener('click', () => load());
-  $('sk-fix-series').addEventListener('change', e => { $('sk-fix-ep').hidden = !e.target.checked; });
+  $('sk-fix-series').addEventListener('change', e => { $('sk-fix-ep').hidden = state.fixIds.length ? true : !e.target.checked; });
   $('sk-fix-cancel').addEventListener('click', () => $('sk-fix').close());
   $('sk-fix-form').addEventListener('submit', submitFix);
 
