@@ -11,6 +11,54 @@
     padding: 1.35rem 1.5rem;
 }
 .tool-card h2 i { color: var(--primary); font-size: .95rem; }
+
+/* Keep every custom task control consistent with Settings > AUTH Channels. */
+.tool-card input:not([type="checkbox"]):not([type="radio"]),
+.tool-card select,
+.tool-card textarea,
+.tool-card .s-input,
+.tool-card .lq-input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    background: var(--bg) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-sm, .75rem) !important;
+    color: var(--text) !important;
+    padding: .65rem 1rem !important;
+    font: inherit;
+    font-size: .9rem;
+    line-height: 1.35;
+    outline: none;
+    transition: border-color .18s ease, box-shadow .18s ease;
+}
+.tool-card input:not([type="checkbox"]):not([type="radio"]):focus,
+.tool-card select:focus,
+.tool-card textarea:focus,
+.tool-card .s-input:focus,
+.tool-card .lq-input:focus {
+    border-color: var(--primary) !important;
+    box-shadow: 0 0 0 3px var(--ring);
+}
+.tool-card input::placeholder,
+.tool-card textarea::placeholder {
+    color: var(--text-sec);
+    opacity: .8;
+}
+.tool-card select { color-scheme: dark; }
+.tool-card input:disabled,
+.tool-card select:disabled,
+.tool-card textarea:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+.tool-card input[type="checkbox"],
+.tool-card input[type="radio"] {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--primary);
+}
+.tool-card .ex-add input { flex: 1; }
 .tool-card h2 {
     font-size: 1.05rem; font-weight: 600;
     color: var(--text); margin-bottom: 1rem;
