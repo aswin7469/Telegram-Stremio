@@ -76,6 +76,9 @@ async def start_services():
         await asyncio.sleep(2)
 
         await setup_bot_commands(StreamBot)
+        from Backend.helper.ott_radar import start_ott_refresher, start_watchlist_scheduler
+        start_watchlist_scheduler(StreamBot)
+        start_ott_refresher()
         await asyncio.sleep(2)
 
         LOGGER.info('Initializing Telegram-Stremio Web Server...')

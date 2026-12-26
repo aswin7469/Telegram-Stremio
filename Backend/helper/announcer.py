@@ -93,7 +93,7 @@ def _build_markup(info: dict, include_addon: bool = True):
             InlineKeyboardButton("📱 Nuvio", url=f"{base}/open/nuvio/{stremio_type}/{imdb_id}"),
         ])
     bot_url = get_streambot_url()
-    if bot_url and bot_url != "https://t.me/":
+    if include_addon and bot_url and bot_url != "https://t.me/":
         rows.append([InlineKeyboardButton("🤖 Get Addon", url=bot_url)])
     return InlineKeyboardMarkup(rows) if rows else None
 
