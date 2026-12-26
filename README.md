@@ -169,6 +169,8 @@ The app is made for personal, single-user use, so it's lighter than the full ser
 
 ## ✨ Key Features
 
+### Upstream features
+
 - ⚡ **Ultra-fast, permanent streaming links** (no expiry)
 - 🎬 **Automatic posters & details** from IMDb / TMDb
 - 📚 **Auto & custom catalogs** (organize by language, platform, or your own lists)
@@ -186,6 +188,8 @@ The app is made for personal, single-user use, so it's lighter than the full ser
 - 🚑 **Skip Channel** — files that fail to index are set aside with a "what to fix" note
 - 🖥️ **Full web configuration panel** — no restarts for most changes
 - 🗄️ **Multiple databases & bot tokens** for scale and speed
+
+➕ [**Enhancements on Caitlin**](docs/caitlin.md)
 
 ---
 
