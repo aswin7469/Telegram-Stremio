@@ -683,6 +683,10 @@ async def request_submit_api(payload: dict, client_ip: str) -> dict:
         poster=payload.get("poster"),
         client_ip=client_ip,
     )
+    if result.get("reason") == "created":
+        from Backend.helper.stream_requests import notify_web_request
+        await notify_web_request(payload, result)
+    result.pop("request_id", None)
     return {"status": "success" if result.get("ok") else "error", **result}
 
 

@@ -7,6 +7,7 @@ from urllib.parse import quote, unquote
 
 import PTN
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from pyrogram.enums import ChatMemberStatus
 from pyrogram.errors import UserNotParticipant
@@ -2311,7 +2312,14 @@ async def get_streams(
             streams = filtered
 
     if not streams:
-        return {"streams": [_donation()]}
+        prompt = None
+        if not media_details:
+            try:
+                from Backend.helper.stream_requests import stream_request_prompt
+                prompt = await stream_request_prompt(token, id, media_type)
+            except Exception as e:
+                LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
+        return {"streams": [prompt, _donation()] if prompt else [_donation()]}
 
     ascending = config.get("quality_sort") == "asc"
     if is_combined:
@@ -2334,6 +2342,30 @@ async def get_streams(
             s["name"] = f"{s['name']} ({seen[s['name']]})"
     streams.append(_donation())
     return {"streams": streams}
+
+#----- Opened from the "Request this title" entry in the stream list
+@router.get("/{token}/request-stream/{media_id}")
+async def request_stream(token: str, media_id: str, type: str = "movie",
+                         token_data: dict = Depends(verify_token)):
+    from Backend.helper.stream_requests import queue_stream_request
+    try:
+        result = await queue_stream_request(media_id, type, token_data)
+    except Exception:
+        LOGGER.exception(f"[STREAM REQUEST] submission failed for {media_id}")
+        result = {"ok": False}
+    message = {
+        "created": "Request sent to the admins. You will get a Telegram message when it is added.",
+        "added": "This title was already requested. Your vote has been added.",
+        "reopened": "Request sent to the admins again.",
+        "already_available": "This is already available. Go back to Stremio and try again.",
+        "banned": "Requests for this title are disabled.",
+    }.get(result.get("reason"), "The request could not be sent. Please try again later.")
+    return HTMLResponse(
+        '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="light dark"><title>Content request</title>'
+        f'<body style="font-family:system-ui;text-align:center;padding:3rem 1rem"><h2>{message}</h2>'
+    )
+
 
 #----- Configure/install landing page rendered as HTML for a token
 @router.get("/{token}/configure")

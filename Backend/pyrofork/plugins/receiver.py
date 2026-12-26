@@ -125,6 +125,8 @@ async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, st
         tmdb_id=metadata_info.get("tmdb_id"),
         imdb_id=metadata_info.get("imdb_id"),
         media_type=metadata_info.get("media_type"),
+        season_number=metadata_info.get("season_number"),
+        episode_number=metadata_info.get("episode_number"),
     ))
     return updated_id
 

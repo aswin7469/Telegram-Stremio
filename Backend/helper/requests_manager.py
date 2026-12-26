@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 
 from bson import ObjectId
+from pyrogram.enums import ParseMode
 from pymongo import ReturnDocument
 
 from Backend import db
@@ -239,7 +240,8 @@ async def media_exists(media_type: str, tmdb_id, imdb_id, title: str, year=None)
 
 
 #----- Public submit: de-duplicated per title, honouring banned/denied/uploaded state
-async def submit_request(*, media_type, tmdb_id, imdb_id, title, year, poster, client_ip) -> dict:
+async def submit_request(*, media_type, tmdb_id, imdb_id, title, year, poster, client_ip,
+                         season_number=None, episode_number=None, requester_user_id=None) -> dict:
     media_type = _norm_type(media_type)
     try:
         tmdb_id = int(tmdb_id) if tmdb_id else None
@@ -257,7 +259,9 @@ async def submit_request(*, media_type, tmdb_id, imdb_id, title, year, poster, c
         ors.append({"tmdb_id": tmdb_id})
     now = datetime.utcnow()
     iphash = _hash_ip(client_ip)
-    existing = await _coll().find_one({"media_type": media_type, "$or": ors})
+    #----- A missing episode is its own request; title requests have no season/episode
+    existing = await _coll().find_one({"media_type": media_type, "$or": ors,
+                                       "season_number": season_number, "episode_number": episode_number})
 
     if existing:
         if existing.get("status") == "banned":
@@ -276,11 +280,13 @@ async def submit_request(*, media_type, tmdb_id, imdb_id, title, year, poster, c
             update["$set"]["status"] = "pending"
             reason = "reopened"
 
+        if requester_user_id:
+            update["$addToSet"]["requester_ids"] = int(requester_user_id)
         await _coll().update_one({"_id": existing["_id"]}, update)
         return {"ok": True, "reason": reason, "title": existing.get("title")}
 
     #----- Not requested before: if it's already in the library, no request needed
-    if await media_exists(media_type, tmdb_id, imdb_id, title, year):
+    if season_number is None and await media_exists(media_type, tmdb_id, imdb_id, title, year):
         return {"ok": True, "reason": "already_available", "title": title}
 
     doc = {
@@ -292,18 +298,22 @@ async def submit_request(*, media_type, tmdb_id, imdb_id, title, year, poster, c
         "poster": poster or "",
         "status": "pending",
         "requesters": [iphash],
+        "requester_ids": [int(requester_user_id)] if requester_user_id else [],
+        "season_number": season_number,
+        "episode_number": episode_number,
         "created_at": now,
         "updated_at": now,
         "last_requested_at": now,
     }
-    await _coll().insert_one(doc)
-    return {"ok": True, "reason": "created", "title": doc["title"]}
+    inserted = await _coll().insert_one(doc)
+    return {"ok": True, "reason": "created", "title": doc["title"], "request_id": str(inserted.inserted_id)}
 
 
 def _shape(doc: dict) -> dict:
     doc["_id"] = str(doc["_id"])
     doc["request_count"] = len(doc.get("requesters") or [])
     doc.pop("requesters", None)
+    doc.pop("requester_ids", None)
     return doc
 
 
@@ -320,19 +330,39 @@ async def popular_pending(limit: int = 12) -> list:
     return items[:limit]
 
 
-async def set_status(request_id: str, status: str):
+async def set_status(request_id: str, status: str, only_pending: bool = False):
     if status not in STATUSES:
         return None
     try:
         oid = ObjectId(request_id)
     except Exception:
         return None
+    query = {"_id": oid, "status": "pending"} if only_pending else {"_id": oid}
     doc = await _coll().find_one_and_update(
-        {"_id": oid},
+        query,
         {"$set": {"status": status, "updated_at": datetime.utcnow()}},
         return_document=ReturnDocument.AFTER,
     )
-    return _shape(doc) if doc else None
+    if not doc:
+        return None
+    ids = doc.get("requester_ids") or []
+    shaped = _shape(doc)
+    if only_pending:
+        shaped["requester_ids"] = ids
+    return shaped
+
+
+async def notify_requester(client, doc: dict, status: str) -> None:
+    label = doc.get("title") or "Your title"
+    if doc.get("season_number") is not None:
+        label += f" S{int(doc['season_number']):02d}E{int(doc['episode_number']):02d}"
+    text = (f"🎉 {label} has been added. Enjoy!" if status == "uploaded"
+            else f"Your request for {label} was declined.")
+    for user_id in doc.get("requester_ids") or []:
+        try:
+            await client.send_message(user_id, text, parse_mode=ParseMode.DISABLED)
+        except Exception as e:
+            LOGGER.debug(f"[REQUEST] could not notify {user_id}: {e}")
 
 
 async def delete_request(request_id: str) -> bool:
@@ -345,7 +375,7 @@ async def delete_request(request_id: str) -> bool:
 
 
 #----- Mark matching pending requests as uploaded when a title is added to a channel
-async def auto_fulfill(tmdb_id=None, imdb_id=None, media_type: str = "movie") -> int:
+async def auto_fulfill(tmdb_id=None, imdb_id=None, media_type: str = "movie", season_number=None, episode_number=None) -> int:
     media_type = _norm_type(media_type)
     ors = []
     if tmdb_id:
@@ -357,10 +387,18 @@ async def auto_fulfill(tmdb_id=None, imdb_id=None, media_type: str = "movie") ->
         ors.append({"imdb_id": imdb_id})
     if not ors:
         return 0
+    #----- A new episode only closes title requests and the request for that exact episode
+    scope = [{"season_number": None}, {"season_number": season_number, "episode_number": episode_number}]
+    query = {"media_type": media_type, "status": "pending", "$and": [{"$or": ors}, {"$or": scope}]}
+    waiting = [d async for d in _coll().find(query)]
     result = await _coll().update_many(
-        {"media_type": media_type, "status": "pending", "$or": ors},
+        query,
         {"$set": {"status": "uploaded", "updated_at": datetime.utcnow()}},
     )
     if result.modified_count:
         LOGGER.info(f"[REQUEST] auto-fulfilled {result.modified_count} request(s) for {media_type} tmdb={tmdb_id} imdb={imdb_id}")
+    if waiting:
+        from Backend.pyrofork.bot import StreamBot
+        for doc in waiting:
+            await notify_requester(StreamBot, doc, "uploaded")
     return result.modified_count
