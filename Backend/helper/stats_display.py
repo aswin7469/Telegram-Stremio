@@ -113,9 +113,8 @@ def live_counts(entries, now, stale_seconds=180):
 
 
 def resource_usage_status():
-    """Best-effort host/container swap and filesystem usage snapshot."""
+    """Best-effort host/container swap usage snapshot."""
     from pathlib import Path
-    import shutil
 
     swap_total = swap_free = 0
     try:
@@ -127,17 +126,6 @@ def resource_usage_status():
     except (OSError, ValueError, IndexError):
         swap_total = swap_free = None
 
-    try:
-        usage = shutil.disk_usage('/')
-        storage = {
-            'total_bytes': usage.total,
-            'used_bytes': usage.used,
-            'free_bytes': usage.free,
-            'display': f'{usage.free / 1024**3:.2f}/{usage.total / 1024**3:.2f} GB Free',
-        }
-    except OSError:
-        storage = {'total_bytes': None, 'used_bytes': None, 'free_bytes': None, 'display': 'Unavailable'}
-
     if swap_total is None:
         swap = {'total_bytes': None, 'used_bytes': None, 'free_bytes': None, 'display': 'Unavailable'}
     else:
@@ -146,7 +134,7 @@ def resource_usage_status():
             'total_bytes': swap_total, 'used_bytes': swap_used, 'free_bytes': swap_free,
             'display': f'{(swap_free or 0) / 1024**3:.2f}/{swap_total / 1024**3:.2f} GB Free',
         }
-    return {'swap': swap, 'storage': storage}
+    return {'swap': swap}
 
 
 def format_stats(s):
@@ -161,7 +149,6 @@ def format_stats(s):
         "📊 System Stats\n\n"
         f"🧠 RAM: {memory}\n"
         f"♻️ Swap: {(s.get('swap') or {}).get('display', 'Unavailable')}\n"
-        f"💽 Storage: {(s.get('storage') or {}).get('display', 'Unavailable')}\n"
         f'🏷️ Version: {s["version"]}\n'
         f'⏱️ Uptime: {s["uptime"]}\n\n'
         "📚 Media Library\n"

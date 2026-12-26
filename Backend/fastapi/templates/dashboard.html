@@ -423,7 +423,7 @@
         const items = [
             ['Version', `v${stats.version || '—'}`], ['Uptime', stats.uptime || '—'],
             ['RAM', ramText], ['Swap', stats.swap?.display || 'Unavailable'],
-            ['Storage', stats.storage?.display || 'Unavailable'], ['Movies', Number(stats.movies || 0).toLocaleString()],
+            ['Movies', Number(stats.movies || 0).toLocaleString()],
             ['TV shows', Number(stats.tv_shows || 0).toLocaleString()], ['Episodes', Number(stats.episodes || 0).toLocaleString()],
             ['Files', Number(stats.files || 0).toLocaleString()], ['Total titles', Number(stats.titles || 0).toLocaleString()],
             ['DB channels', (Number(stats.auth_channels || 0) + Number(stats.manual_channels || 0)).toLocaleString()],

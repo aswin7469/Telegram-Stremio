@@ -2322,7 +2322,7 @@ const STAT_FIELDS = [
     ['db_channels', 'DB channels'], ['media_size', 'Telegram file size'],
     ['db_size', 'DB data size'],
     ['live_streams', 'Live streams'], ['active_users', 'Active users'],
-    ['ram', 'RAM'], ['swap', 'Swap'], ['storage', 'Storage'],
+    ['ram', 'RAM'], ['swap', 'Swap'],
 ];
 function dashboardStatValue(stats, key) {
     if (key === 'db_channels') return Number(stats.auth_channels || 0) + Number(stats.manual_channels || 0);
@@ -2332,7 +2332,7 @@ function dashboardStatValue(stats, key) {
             ? `${(ram.free_bytes / 1073741824).toFixed(2)}/${(ram.total_bytes / 1073741824).toFixed(2)} GB Free`
             : 'Unavailable';
     }
-    if (key === 'swap' || key === 'storage') return stats[key]?.display || 'Unavailable';
+    if (key === 'swap') return stats[key]?.display || 'Unavailable';
     return stats[key] ?? '—';
 }
 let logLiveTimer = null;
