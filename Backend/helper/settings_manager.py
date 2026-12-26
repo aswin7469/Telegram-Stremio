@@ -13,6 +13,9 @@ LOW_QUALITY_UPLOAD_MODES = ("off", "skip", "skip_notify")
 #----- Default values (used when nothing exists in the DB yet)
 _DEFAULTS: Dict[str, Any] = {
     "replace_mode": True,
+    "hide_missing_posters": False,
+    "trakt_api": "",
+    "search_bot_username": "",
     "pictorium_poster_enabled": False,
     "pictorium_poster_url": "",
     "posterplus_poster_enabled": False,
@@ -139,6 +142,18 @@ class Settings:
     @property
     def posterplus_poster_url(self) -> str:
         return str(self._d.get("posterplus_poster_url") or "").strip()
+
+    @property
+    def hide_missing_posters(self) -> bool:
+        return bool(self._d.get("hide_missing_posters", False))
+
+    @property
+    def trakt_api(self) -> str:
+        return str(self._d.get("trakt_api") or "").strip()
+
+    @property
+    def search_bot_username(self) -> str:
+        return str(self._d.get("search_bot_username") or "").strip()
 
     @property
     def replace_mode(self) -> bool:

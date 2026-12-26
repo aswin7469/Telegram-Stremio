@@ -211,6 +211,11 @@
             <label><input type="checkbox" id="posterplus_poster_enabled" {% if settings.posterplus_poster_enabled %}checked{% endif %}> Posterplus poster enabled</label>
             <label class="s-label" for="posterplus_poster_url">Posterplus poster url</label>
             <input type="text" class="s-input" id="posterplus_poster_url" value="{{ settings.posterplus_poster_url }}">
+            <label><input type="checkbox" id="hide_missing_posters" {% if settings.hide_missing_posters %}checked{% endif %}> Hide missing posters</label>
+            <label class="s-label" for="trakt_api">Trakt api</label>
+            <input type="text" class="s-input" id="trakt_api" value="{{ settings.trakt_api }}">
+            <label class="s-label" for="search_bot_username">Search bot username</label>
+            <input type="text" class="s-input" id="search_bot_username" value="{{ settings.search_bot_username }}">
             <label class="toggle-wrap">
                 <input type="checkbox" class="toggle-input" id="replace_mode"
                     {% if settings.replace_mode %}checked{% endif %} onchange="toggleDuplicateProtection()">
@@ -1806,6 +1811,9 @@ async function saveSettings() {
 
     const payload = {
         replace_mode:                  document.getElementById('replace_mode').checked,
+        hide_missing_posters: document.getElementById('hide_missing_posters').checked,
+        trakt_api: document.getElementById('trakt_api').value.trim(),
+        search_bot_username: document.getElementById('search_bot_username').value.trim(),
         pictorium_poster_enabled: document.getElementById('pictorium_poster_enabled').checked,
         pictorium_poster_url: document.getElementById('pictorium_poster_url').value.trim(),
         posterplus_poster_enabled: document.getElementById('posterplus_poster_enabled').checked,
@@ -1974,6 +1982,9 @@ async function refreshSettingsFromServer() {
 function renderSettings(s) {
     // Toggles
     document.getElementById('replace_mode').checked = !!s.replace_mode;
+    document.getElementById('hide_missing_posters').checked = !!s.hide_missing_posters;
+    document.getElementById('trakt_api').value = s.trakt_api || '';
+    document.getElementById('search_bot_username').value = s.search_bot_username || '';
     document.getElementById('pictorium_poster_enabled').checked = !!s.pictorium_poster_enabled;
     document.getElementById('pictorium_poster_url').value = s.pictorium_poster_url || '';
     document.getElementById('posterplus_poster_enabled').checked = !!s.posterplus_poster_enabled;
