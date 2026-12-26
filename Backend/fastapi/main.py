@@ -454,6 +454,10 @@ async def admin_stream_sig(token: str = Query(..., max_length=200), id: str = Qu
 async def get_dead_links(_: bool = Depends(require_auth)):
     return await get_dead_links_api()
 
+@app.get("/api/admin/cleanup-alerts")
+async def get_cleanup_alerts(_: bool = Depends(require_auth)):
+    return await get_cleanup_alerts_api()
+
 @app.get("/api/admin/stream-analytics")
 async def get_stream_analytics(_: bool = Depends(require_auth)):
     return await get_stream_analytics_api()

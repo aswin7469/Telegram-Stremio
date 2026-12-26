@@ -16,6 +16,16 @@
 
     <div id="setup-card" class="empty:hidden"></div>
 
+    <section id="cleanup-alert-card" class="glass-panel p-4 border border-border" hidden>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+                <p class="font-semibold"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>Cleanup tasks need attention</p>
+                <p id="cleanup-alert-summary" class="text-sm text-text-secondary mt-1">Checking maintenance findings…</p>
+            </div>
+            <a href="/admin/tools" class="btn-primary px-4 py-2 text-sm shrink-0">Open Tasks <i class="fa-solid fa-arrow-right ml-1"></i></a>
+        </div>
+    </section>
+
     <section>
         <div class="flex items-center justify-between gap-3 mb-2.5 px-1">
             <h2 class="label-caps">System, server & library</h2>
@@ -387,6 +397,25 @@
             }).join('');
             wrap.hidden = false;
         } catch (e) { wrap.hidden = true; }
+    }
+
+    async function loadCleanupAlerts() {
+        const card = document.getElementById('cleanup-alert-card');
+        const summary = document.getElementById('cleanup-alert-summary');
+        if (!card || !summary) return;
+        try {
+            const response = await fetch('/api/admin/cleanup-alerts', { cache: 'no-store' });
+            if (!response.ok) return;
+            const data = await response.json();
+            const dead = Number(data.dead_links || 0);
+            const low = Number(data.low_quality || 0);
+            if (!dead && !low) { card.hidden = true; return; }
+            const parts = [];
+            if (dead) parts.push(`${dead.toLocaleString()} dead link${dead === 1 ? '' : 's'}`);
+            if (low) parts.push(`${low.toLocaleString()} low-quality file${low === 1 ? '' : 's'}`);
+            summary.textContent = parts.join(' · ') + ' found. Open the task page to review and clean them up.';
+            card.hidden = false;
+        } catch (e) { card.hidden = true; }
     }
 
     function renderDashboardStats(stats) {

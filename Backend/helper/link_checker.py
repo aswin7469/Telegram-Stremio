@@ -31,8 +31,13 @@ class DeadLinkChecker:
         while self.is_running:
             try:
                 LOGGER.info("Starting Dead Link Checker scan...")
+                from Backend.helper.cleanup_alerts import task_started
+                task_started("dead_links")
                 await self._scan_all_media()
                 LOGGER.info("Dead Link Checker scan complete.")
+                from Backend.helper.scan_manager import low_quality_manager
+                from Backend.helper.cleanup_alerts import task_completed
+                await task_completed("dead_links", self.db, low_quality_manager)
             except Exception as e:
                 LOGGER.error(f"Error in Dead Link Checker loop: {e}")
 

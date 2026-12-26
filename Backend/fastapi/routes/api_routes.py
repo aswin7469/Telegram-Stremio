@@ -643,6 +643,23 @@ async def get_dead_links_api() -> dict:
         return {"status": "error", "message": str(e)}
 
 
+async def get_cleanup_alerts_api() -> dict:
+    """Compact counts for dashboard cleanup alerts."""
+    try:
+        dead_links = await db.get_all_dead_links()
+        low_quality = list(low_quality_manager.state.get("entries") or [])
+        low_status = low_quality_manager.get_status()
+        return {
+            "status": "success",
+            "dead_links": len(dead_links),
+            "low_quality": len(low_quality),
+            "low_quality_status": low_status.get("status", "idle"),
+        }
+    except Exception as exc:
+        LOGGER.warning(f"Cleanup alert status failed: {exc}")
+        return {"status": "error", "dead_links": 0, "low_quality": 0, "low_quality_status": "unavailable"}
+
+
 #----- Recent stream analytics
 async def get_stream_analytics_api() -> dict:
     try:

@@ -930,6 +930,11 @@ class DuplicateManager:
             self.state["status"] = "running"
             self.state["started_at"] = _now()
             self._cancel = False
+            try:
+                from Backend.helper.cleanup_alerts import task_started
+                task_started("low_quality")
+            except Exception:
+                pass
             self._task = asyncio.create_task(self._run())
             return {"ok": True, "message": "Duplicate scan started.", "status": self.get_status()}
 
@@ -1149,6 +1154,11 @@ class LowQualityManager:
             self.state["status"] = "running"
             self.state["started_at"] = _now()
             self._cancel = False
+            try:
+                from Backend.helper.cleanup_alerts import task_started
+                task_started("low_quality")
+            except Exception:
+                pass
             self._task = asyncio.create_task(self._run())
             return {"ok": True, "message": "Low-quality scan started.", "status": self.get_status()}
 
@@ -1238,6 +1248,12 @@ class LowQualityManager:
             s["status"] = "cancelled" if self._cancel else "completed"
             s["finished_at"] = _now()
             LOGGER.info(f"[LowQuality] {s['status']} — {len(s['entries'])} low-quality file(s) found")
+            if s["status"] == "completed":
+                try:
+                    from Backend.helper.cleanup_alerts import task_completed
+                    await task_completed("low_quality", db, self)
+                except Exception as exc:
+                    LOGGER.warning(f"[LowQuality] Could not publish cleanup findings: {exc}")
         except asyncio.CancelledError:
             s["status"] = "cancelled"
             s["finished_at"] = _now()
