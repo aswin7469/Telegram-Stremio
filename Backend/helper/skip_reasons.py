@@ -11,6 +11,7 @@ REASONS = {
     "parse_error": "Could not parse file name",
     "lookup_error": "Lookup error",
     "low_quality": "Low quality (CAM/TS)",
+    "resolution": "Resolution not allowed",
     "insert_failed": "Could not save to database",
     "unknown": "Unknown reason",
 }

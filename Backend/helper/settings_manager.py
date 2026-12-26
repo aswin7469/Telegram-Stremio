@@ -13,6 +13,8 @@ LOW_QUALITY_UPLOAD_MODES = ("off", "skip", "skip_notify")
 #----- Default values (used when nothing exists in the DB yet)
 _DEFAULTS: Dict[str, Any] = {
     "replace_mode": True,
+    "allow_unknown_resolution": False,
+    "ingestion_resolutions": ["360p", "480p", "720p", "1080p", "1440p", "2160p", "other"],
     "duplicate_protection": False,
     "hide_catalog": False,
     "auth_channels": [],
@@ -111,6 +113,14 @@ class Settings:
     @property
     def replace_mode(self) -> bool:
         return bool(self._d["replace_mode"])
+
+    @property
+    def allow_unknown_resolution(self) -> bool:
+        return bool(self._d.get("allow_unknown_resolution", False))
+
+    @property
+    def ingestion_resolutions(self) -> List[str]:
+        return list(self._d.get("ingestion_resolutions", _DEFAULTS["ingestion_resolutions"]))
 
     @property
     def duplicate_protection(self) -> bool:
