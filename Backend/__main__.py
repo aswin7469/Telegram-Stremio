@@ -91,6 +91,10 @@ async def start_services():
         link_checker_task = DeadLinkChecker(db, app, check_interval_hours=24)
         loop.create_task(link_checker_task.start())
 
+        # Keep the low-quality findings fresh like the dead-link checker. This
+        # scan is non-destructive; removal remains an explicit dashboard action.
+        loop.create_task(low_quality_manager.auto_loop(interval_hours=24))
+
         await subscription_task_manager.sync(StreamBot)
 
         LOGGER.info("Telegram-Stremio Started Successfully!")

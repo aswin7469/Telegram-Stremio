@@ -1158,6 +1158,22 @@ class LowQualityManager:
         self._cancel = True
         return {"ok": True, "message": "Stop requested."}
 
+    async def auto_loop(self, interval_hours: float = 24) -> None:
+        """Periodically refresh low-quality findings without deleting media automatically."""
+        interval = max(1.0, float(interval_hours)) * 3600
+        while True:
+            try:
+                if self._db is not None and self.state.get("status") != "running" and self.state.get("purge_status") != "running":
+                    result = await self.start()
+                    if result.get("ok"):
+                        LOGGER.info("[LowQuality] Scheduled library scan started.")
+                await asyncio.sleep(interval)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                LOGGER.warning(f"[LowQuality] Scheduled scan loop failed: {exc}")
+                await asyncio.sleep(min(interval, 300))
+
     #----- Record every CAM/TS-class quality of one movie or episode (judged by the stored file name only)
     async def _collect(self, qualities: List[dict], base: Dict[str, Any]) -> None:
         total = len([q for q in qualities if q.get("id")])
