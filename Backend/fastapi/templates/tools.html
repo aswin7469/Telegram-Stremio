@@ -446,7 +446,7 @@
             <h2 style="margin-bottom:0"><i class="fa-solid fa-paper-plane"></i> Export Media to Channels</h2>
             <span id="ex-status-pill" class="status-pill status-idle">Idle</span>
         </div>
-        <p class="hint mt-3 mb-4">Copy every distinct media file assigned in all connected storage databases into your destination channels. Select one or more <strong>resolutions</strong> on each destination channel; only files matching those resolutions will be uploaded. Resolution choices use the same list as Ingestion Settings. Channels run one at a time and connected bots share the work. Source posts are never changed or removed. Files listed only in the Skipped Files dashboard are not included.</p>
+        <p class="hint mt-3 mb-4">Copy every distinct media file assigned in all connected storage databases into your destination channels. Select one or more <strong>resolutions</strong> on each destination channel; only files matching those resolutions will be uploaded. Resolution choices use the same list as Ingestion Settings, plus <strong>Unknown</strong> for files with no detectable resolution. Channels run one at a time and connected bots share the work. Source posts are never changed or removed. Files listed only in the Skipped Files dashboard are not included.</p>
         <label class="s-label">Destination channels</label>
         <div class="ex-list" id="ex-channels"><p class="hint">Loading channels…</p></div>
         <div class="ex-add">
@@ -2060,7 +2060,7 @@ let exChannels = [];
 let exTotals = {};
 let exRunning = false;
 let taskSessionAvailable = false;
-const EX_TYPES = [['360p','360p'],['480p','480p'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['2160p','2160p'],['other','Other']];
+const EX_TYPES = [['360p','360p'],['480p','480p'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['2160p','2160p'],['other','Other'],['unknown','Unknown']];
 
 function exFmtDate(v) { try { return v ? new Date(v).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) : ''; } catch (e) { return ''; } }
 function exMarksHTML(ch) {

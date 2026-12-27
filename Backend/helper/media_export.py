@@ -1,5 +1,6 @@
 """Background export of indexed Telegram media with persistent incremental history."""
 import asyncio
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -13,7 +14,11 @@ from Backend.helper.resolution_policy import RESOLUTIONS
 import Backend.pyrofork.bot as botmod
 
 
-CATEGORIES = tuple(RESOLUTIONS)
+CATEGORIES = (*RESOLUTIONS, "unknown")
+
+#----- Quality labels meaning "no resolution detected" (ingestion stores "HD" as the fallback)
+_UNKNOWN_QUALITY = re.compile(r"^\s*(?:(?:hd|unknown|n/a|none)(?![a-z0-9]).*)?$", re.I)
+_KNOWN_QUALITY = re.compile(r"(?<![a-z0-9])(?:(?:360|480|720|1080|1440|2160)[pi]|4k|uhd)(?![a-z0-9])", re.I)
 
 _state: dict[str, Any] = {
     "running": False, "status": "idle", "mode": "", "destination": None,
@@ -109,15 +114,14 @@ def _category_filter(media_type: str, types: set[str]) -> dict | None:
 
 
 def _quality_resolution(quality: dict) -> str:
+    """The export category of one file: a resolution, "other" or "unknown"."""
     from Backend.helper.resolution_policy import source_resolution
-    label = (quality or {}).get("quality") or (quality or {}).get("resolution") or (quality or {}).get("name") or ""
-    detected = source_resolution(label)
+    quality = quality or {}
+    label = str(quality.get("quality") or quality.get("resolution") or "").strip()
+    detected = source_resolution(label, quality.get("name"))
     if detected:
-        return detected
-    value = str(label).strip().lower()
-    aliases = {"4k": "2160p", "uhd": "2160p"}
-    value = aliases.get(value, value)
-    return value if value in RESOLUTIONS else "other"
+        return detected if detected in RESOLUTIONS else "other"
+    return "unknown" if _UNKNOWN_QUALITY.match(label) else "other"
 
 
 def _storage_collections() -> list:
@@ -141,11 +145,16 @@ async def count_titles(category: str) -> int:
                 {"seasons.episodes.telegram.quality": category},
                 {"seasons.episodes.telegram.resolution": category},
             ]}
-            if category == "other":
-                resolution_match = {"$or": [
-                    {"telegram.quality": {"$nin": list(RESOLUTIONS)}},
-                    {"seasons.episodes.telegram.quality": {"$nin": list(RESOLUTIONS)}},
-                ]}
+            if category in ("other", "unknown"):
+                if category == "unknown":
+                    file_match = {"quality": {"$in": [None, _UNKNOWN_QUALITY]}}
+                else:
+                    file_match = {"quality": {"$nin": [None, _UNKNOWN_QUALITY, _KNOWN_QUALITY]}}
+                if media_type == "movie":
+                    resolution_match = {"telegram": {"$elemMatch": file_match}}
+                else:
+                    resolution_match = {"seasons": {"$elemMatch": {"episodes": {"$elemMatch": {
+                        "telegram": {"$elemMatch": file_match}}}}}}
             try:
                 total += await storage[collection_name].count_documents({**flt, **resolution_match})
             except Exception as exc:
@@ -240,6 +249,8 @@ async def _iter_job_batches(types: set[str]):
                                 }
                                 quality_rows.extend((q, episode_meta) for q in episode.get("telegram") or [])
                     for quality, info in quality_rows:
+                        if _quality_resolution(quality) not in types:
+                            continue
                         for part in await _quality_refs(quality):
                             try:
                                 chat_id = _full_chat_id(part.get("chat_id"))
@@ -615,6 +626,8 @@ async def list_channels() -> list[dict]:
     out = []
     for doc in docs:
         # Legacy category fields are migrated to all resolutions once.
+        #----- Channels saved before "unknown" existed had those files under "other"
+        doc.setdefault("unknown", bool(doc.get("other")))
         enabled = [r for r in CATEGORIES if doc.get(r)]
         if not enabled and any(doc.get(k) for k in ("anime", "movies", "series")):
             enabled = list(CATEGORIES)
