@@ -30,7 +30,7 @@ from Backend.helper.metadata.parse import (
     parse_media_name,
     quality_from_dimensions,
 )
-from Backend.helper.metadata.providers import cinemeta, tmdb
+from Backend.helper.metadata.providers import cinemeta, kitsu, tmdb, tvdb
 from Backend.helper.metadata.resolvers import (
     resolve_anime_movie,
     resolve_anime_tv,
@@ -216,9 +216,31 @@ async def metadata(
         part_number = 1
 
     try:
-        # TV path: classic SxxExx, or absolute/orphan episode (anime channels, or an explicit "E12" elsewhere)
+        # Explicit Kitsu / TVDB links from Telegram captions take precedence over title search.
         is_tv = bool(season and episode) or bool(absolute and episode)
-        if is_tv:
+        result = None
+        if default_id and default_id.startswith("kitsu:"):
+            kitsu_id = int(default_id.split(":", 1)[1])
+            if is_tv:
+                result = await kitsu.fetch_anime_tv(title, season, int(episode), encoded_string,
+                    year=year, quality=quality, absolute=absolute, kitsu_id=kitsu_id)
+            else:
+                result = await kitsu.fetch_anime_movie(title, encoded_string, year=year, quality=quality, kitsu_id=kitsu_id)
+        elif default_id and default_id.startswith("tvdb:"):
+            tvdb_id = int(default_id.split(":", 1)[1])
+            if is_tv:
+                series = await tvdb.series_extended(tvdb_id)
+                ep = await tvdb.episode_by_number(tvdb_id, int(season or 1), int(episode or 1)) if series else None
+                if series:
+                    result = await tvdb.build_series_payload(series, ep, int(season or 1), int(episode or 1), quality, encoded_string)
+            else:
+                movie = await tvdb.movie_extended(tvdb_id)
+                if movie:
+                    result = await tvdb.build_movie_payload(movie, quality, encoded_string)
+        if result is not None:
+            LOGGER.info(f"[METADATA] Resolved explicit provider ID {default_id} for {title}")
+        # TV path: classic SxxExx, or absolute/orphan episode (anime channels, or an explicit "E12" elsewhere)
+        if result is None and is_tv:
             if absolute:
                 LOGGER.info(f"Fetching TV metadata (absolute): {title} E{int(episode)} (year={year})")
             else:
@@ -251,9 +273,8 @@ async def metadata(
                 result = await resolve_movie(
                     title, encoded_string, year=year, quality=quality, default_id=default_id, hints=hints
                 )
-        else:
+        elif result is None:
             LOGGER.info(f"Fetching Movie metadata: {title} (year={year})")
-            result = None
             if not default_id and anime_channel:
                 result = await resolve_anime_movie(
                     title, encoded_string, year=year, quality=quality

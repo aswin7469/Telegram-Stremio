@@ -884,9 +884,20 @@ async def fetch_anime_tv(
     year=None,
     quality=None,
     absolute: bool = False,
+    kitsu_id: int | None = None,
 ) -> dict | None:
     is_abs = bool(absolute)
-    row = await search_anime(title, movie=False)
+    row = None
+    if kitsu_id:
+        try:
+            client = await _get_client()
+            resp = await client.get(f"{KITSU_URL}/anime/{int(kitsu_id)}")
+            if resp.status_code == 200:
+                row = resp.json().get("data")
+        except Exception as exc:
+            LOGGER.warning(f"[KITSU] direct anime lookup failed for {kitsu_id}: {exc}")
+    else:
+        row = await search_anime(title, movie=False)
     if not row:
         return None
 
@@ -1061,8 +1072,18 @@ async def fetch_anime_tv(
 
 
 
-async def fetch_anime_movie(title, encoded_string, year=None, quality=None) -> Optional[dict]:
-    row = await search_anime(title, movie=True)
+async def fetch_anime_movie(title, encoded_string, year=None, quality=None, kitsu_id=None) -> Optional[dict]:
+    row = None
+    if kitsu_id:
+        try:
+            client = await _get_client()
+            resp = await client.get(f"{KITSU_URL}/anime/{int(kitsu_id)}")
+            if resp.status_code == 200:
+                row = resp.json().get("data")
+        except Exception as exc:
+            LOGGER.warning(f"[KITSU] direct movie lookup failed for {kitsu_id}: {exc}")
+    else:
+        row = await search_anime(title, movie=True)
     if not row:
         # also try without subtype filter
         row = await search_anime(title, movie=False)

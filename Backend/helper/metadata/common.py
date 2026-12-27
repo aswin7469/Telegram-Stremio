@@ -346,7 +346,7 @@ def format_imdb_images(imdb_id: str) -> dict:
     }
 
 
-ID_REFS = re.compile(r"(?:https?://)?(?:www\.|m\.)?(?:imdb\.com/title/tt\d+|themoviedb\.org/(?:movie|tv)/\d+)\S*|\btt\d{7,10}\b", re.I)
+ID_REFS = re.compile(r"(?:https?://)?(?:www\.|m\.)?(?:imdb\.com/title/tt\d+|themoviedb\.org/(?:movie|tv)/\d+|(?:kitsu\.io|kitsu\.app)/anime/\d+|thetvdb\.com/(?:series|movies?)/\d+)\S*|\btt\d{7,10}\b", re.I)
 
 
 def has_raw_ref(text) -> bool:
@@ -368,9 +368,15 @@ def extract_default_id(text: str) -> str | None:
     imdb_url = re.search(r"/title/(tt\d+)", text)
     if imdb_url:
         return imdb_url.group(1)
-    tmdb_url = re.search(r"/(?:movie|tv)/(\d+)", text)
+    tmdb_url = re.search(r"themoviedb\.org/(?:movie|tv)/(\d+)", text, re.I)
     if tmdb_url:
         return tmdb_url.group(1)
+    kitsu_url = re.search(r"(?:kitsu\.io|kitsu\.app)/anime/(\d+)", text, re.I)
+    if kitsu_url:
+        return f"kitsu:{kitsu_url.group(1)}"
+    tvdb_url = re.search(r"thetvdb\.com/(?:series|movies?)/(\d+)", text, re.I)
+    if tvdb_url:
+        return f"tvdb:{tvdb_url.group(1)}"
     return None
 
 
