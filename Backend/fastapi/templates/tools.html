@@ -160,7 +160,9 @@
 .hint { font-size: 0.78rem; color: var(--text-sec); }
 
 .ex-list { display: flex; flex-direction: column; gap: 0.65rem; margin-bottom: 0.75rem; }
-.ex-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; }
+.ex-card { border: 1px solid var(--border); border-radius: var(--radius-sm, .75rem); padding: .65rem; }
+.ex-row { display: flex; align-items: center; gap: 0.5rem; }
+.ex-types { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 .ex-chip { flex: 1; min-width: 0; padding: .6rem .9rem; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm, .75rem); font-size: .88rem; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
 .ex-chip small { color: var(--text-sec); font-weight: 400; margin-left: .4rem; }
 .ex-type {
@@ -183,7 +185,7 @@
 @media (max-width: 640px) {
     .ex-row { flex-wrap: wrap; row-gap: .45rem; }
     .ex-chip { flex: 1 1 100%; }
-    .ex-type { flex: 1 1 0; justify-content: center; padding: .5rem .4rem; }
+    .ex-type { flex: 1 1 22%; justify-content: center; padding: .5rem .4rem; }
     .ex-x { margin-left: auto; }
 }
 
@@ -2105,13 +2107,13 @@ function renderExportChannels() {
                 <input type="checkbox" data-type="${key}" ${ch[key] ? 'checked' : ''} ${exRunning ? 'disabled' : ''} onchange="exToggleType(this)"><span>${label}</span>
             </label>`).join('');
         const name = ch.title ? `${escapeHtml(ch.title)}<small>${escapeHtml(ch.id)}</small>` : escapeHtml(ch.id);
-        return `<div data-id="${escapeHtmlAttr(ch.id)}">
+        return `<div class="ex-card" data-id="${escapeHtmlAttr(ch.id)}">
             <div class="ex-row">
                 <span class="ex-chip" title="${escapeHtmlAttr(ch.id)}">${name}</span>
-                ${toggles}
                 <button class="ex-bots" onclick="exportAddBots('${escapeHtmlAttr(ch.id)}')" title="${taskSessionAvailable ? 'Give the bot accounts posting permission in this channel' : 'Connect a Telegram user session in Settings to enable this action'}" ${taskSessionAvailable ? '' : 'disabled'}><i class="fa-solid fa-user-plus"></i> Bots</button>
                 <button class="ex-x" onclick="exRemoveChannel('${escapeHtmlAttr(ch.id)}')" title="Remove" ${exRunning ? 'disabled' : ''}><i class="fa-solid fa-xmark"></i></button>
             </div>
+            <div class="ex-types">${toggles}</div>
             <div class="ex-marks">${exMarksHTML(ch)}</div>
         </div>`;
     }).join('');
