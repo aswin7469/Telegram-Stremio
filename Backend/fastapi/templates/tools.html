@@ -724,6 +724,10 @@
             <label class="flex items-center gap-2 text-sm">
                 <input type="checkbox" id="lq-select-all" onchange="toggleLowQualityAll(this.checked)"> Select all
             </label>
+            <button type="button" class="btn btn-ghost" id="lq-hd-btn" aria-pressed="false" onclick="toggleLowQualityHd()"
+                    title="Show CAM/TS files of movies and episodes that also have a 720p or better copy">
+                <i class="fa-solid fa-filter"></i> Has HD copy too
+            </button>
         </div>
         <div class="dead-list" id="lq-list" style="max-height:420px">
             <div class="hint">No low-quality files to show yet. Run a scan above.</div>
@@ -1516,6 +1520,7 @@ let lqTimer = null;
 let lqPurgeActive = false;
 let lqEntries = [];
 const lqSelected = new Set();
+let lqHdOnly = false;
 
 async function startLowQualityCheck() {
     try {
@@ -1616,7 +1621,18 @@ function lqVisibleEntries() {
     const label = document.getElementById('lq-filter').value;
     const q = document.getElementById('lq-search').value.trim().toLowerCase();
     return lqEntries.filter(e =>
-        (!label || e.label === label) && (!q || String(e.title || '').toLowerCase().includes(q)));
+        (!lqHdOnly || e.has_hd) && (!label || e.label === label) && (!q || String(e.title || '').toLowerCase().includes(q)));
+}
+
+//----- Selection is cleared so hidden files from the other view can't be deleted by accident
+function toggleLowQualityHd() {
+    lqHdOnly = !lqHdOnly;
+    lqSelected.clear();
+    const btn = document.getElementById('lq-hd-btn');
+    btn.classList.toggle('btn-primary', lqHdOnly);
+    btn.classList.toggle('btn-ghost', !lqHdOnly);
+    btn.setAttribute('aria-pressed', String(lqHdOnly));
+    renderLowQualityList();
 }
 
 function lqEpisodeTag(e) {

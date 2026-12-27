@@ -10,6 +10,7 @@ from Backend.helper.database import invalidate_webdav_cache, iter_docs_snapshot
 from Backend.logger import LOGGER
 from Backend.helper.encrypt import encode_string, decode_string
 from Backend.helper.low_quality import block_low_quality_upload, detect_low_quality
+from Backend.helper.resolution_policy import source_resolution
 from Backend.helper.manual_add import stamp_caption_with_id
 from Backend.helper.settings_manager import SettingsManager
 from Backend.helper.metadata import caption_with_links, extract_default_id, has_raw_ref, metadata
@@ -1410,6 +1411,12 @@ class LowQualityManager:
     #----- Record every CAM/TS-class quality of one movie or episode (judged by the stored file name only)
     async def _collect(self, qualities: List[dict], base: Dict[str, Any]) -> None:
         total = len([q for q in qualities if q.get("id")])
+        #----- A proper copy at 720p or better exists next to the CAM/TS-class one(s)
+        has_hd = any(
+            q.get("id") and not detect_low_quality(q.get("name") or "")
+            and int((source_resolution(q.get("quality"), q.get("name")) or "0p")[:-1]) >= 720
+            for q in qualities
+        )
         for q in qualities:
             label = detect_low_quality(q.get("name") or "")
             if not label or not q.get("id"):
@@ -1424,6 +1431,7 @@ class LowQualityManager:
                 "link": await _telegram_link(q["id"]),
                 "siblings": total,
                 "only_file": total == 1,
+                "has_hd": has_hd,
             })
             self.state["entries"].append(entry)
 
