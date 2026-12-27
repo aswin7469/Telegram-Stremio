@@ -2334,7 +2334,7 @@ async def get_streams(
                     if custom:
                         name, title = custom
                     if quality.get("video_part"):
-                        name = f"{name} Part {quality['video_part']}"
+                        name = f"{name} [Part {quality['video_part']}]"
                     if combined:
                         if combined.get("start") is None:
                             label = f"S{int(combined.get('season') or season_num or 0):02d}-Combined"
