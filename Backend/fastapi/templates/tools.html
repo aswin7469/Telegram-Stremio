@@ -401,6 +401,10 @@
             <button class="btn btn-primary" id="scan-start-btn" onclick="startScan('scan')">
                 <i class="fa-solid fa-play"></i> <span id="scan-start-label">Start Scan</span>
             </button>
+            <button class="btn btn-warning" id="quick-scan-btn" onclick="startScan('quick')"
+                    title="All bots scan in parallel. Nothing is sent to the skip channel or deleted.">
+                <i class="fa-solid fa-bolt"></i> <span id="quick-scan-label">Quick Scan</span>
+            </button>
             <button class="btn btn-warning" id="rescan-btn" onclick="confirmRescan()">
                 <i class="fa-solid fa-arrows-rotate"></i> Rescan (wipe & re-index)
             </button>
@@ -1054,7 +1058,7 @@ async function startScan(mode) {
     if (startId && (!Number.isInteger(Number(startId)) || !Number.isInteger(Number(endId)) || Number(startId) < 1 || Number(endId) < Number(startId))) {
         showToast('Message IDs must be positive whole numbers in ascending order.', 'error', 'Scanner'); return;
     }
-    if (mode === 'scan' && !channels.length) {
+    if (mode !== 'rescan' && !channels.length) {
         // allow plain resume with no selection only if resumable
         showToast('Select at least one channel to scan.', 'error', 'No channels');
         return;
@@ -1135,6 +1139,11 @@ function renderScan(s) {
     const rescanBtn = document.getElementById('rescan-btn');
     const startLabel = document.getElementById('scan-start-label');
     const errEl = document.getElementById('scan-error');
+    const quickBtn = document.getElementById('quick-scan-btn');
+    const quickLabel = document.getElementById('quick-scan-label');
+
+    quickBtn.disabled = !!s.is_running;
+    quickLabel.textContent = (s.resumable && s.mode === 'quick') ? 'Resume Quick Scan' : 'Quick Scan';
 
     if (s.is_running) {
         const name = s.current_channel_name || s.current_channel || '';
@@ -1155,7 +1164,7 @@ function renderScan(s) {
         startBtn.disabled = false; rescanBtn.disabled = false; cancelBtn.disabled = true;
 
         if (s.resumable) {
-            startLabel.textContent = 'Resume Scan';
+            startLabel.textContent = s.mode === 'quick' ? 'Start Scan' : 'Resume Scan';
             bar.style.width = '60%';
             document.getElementById('scan-current').textContent =
                 `Paused — ${ (s.pending||[]).length } channel(s) remaining. Resume to continue.`;

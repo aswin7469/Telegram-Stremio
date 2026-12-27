@@ -87,6 +87,7 @@ class ScanManager:
         self._cancel = False
         self._restart_requested = False
         self._restart_checkpoint = asyncio.Event()
+        self._stop_event = asyncio.Event()
         self._lock = asyncio.Lock()
         self._db_lock = asyncio.Lock()
         self._online_gate = asyncio.Event()
@@ -122,6 +123,7 @@ class ScanManager:
             return
         self._restart_requested = True
         self._restart_checkpoint.clear()
+        self._stop_event.set()
         # Wake an auto-paused scanner so it can observe the restart request at
         # its next batch boundary; the normal online monitor restores the gate.
         self._online_gate.set()
@@ -134,8 +136,14 @@ class ScanManager:
     async def resume_interrupted(self, client) -> Dict[str, Any]:
         if client is None or self.state.get("status") != "paused" or not self.state.get("pending"):
             return {"ok": False, "message": "No interrupted channel scan to resume."}
-        channels = list(self.state.get("selected_channels") or self.state.get("pending") or [])
-        return await self.start(client, channels, mode="scan")
+        mode = "quick" if self.state.get("mode") == "quick" else "scan"
+        return await self.start(client, [], mode=mode)
+
+    async def sleep_unless_stopped(self, seconds: float) -> None:
+        try:
+            await asyncio.wait_for(self._stop_event.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
 
     #----- ── State helpers ────────────────────────────────────────────────────────
     @staticmethod
@@ -286,7 +294,7 @@ class ScanManager:
 
             channels = [str(c).strip() for c in (channels or []) if str(c).strip()]
 
-            if mode == "scan" and not channels and self.state["pending"]:
+            if mode in ("scan", "quick") and not channels and self.state["pending"]:
                 channels = list(self.state["pending"])
 
             if not channels:
@@ -343,6 +351,7 @@ class ScanManager:
             self.state["started_at"] = _now()
             self._cancel = False
             self._restart_requested = False
+            self._stop_event.clear()
             await self._persist()
 
             self._task = asyncio.create_task(self._run(client))
@@ -354,13 +363,14 @@ class ScanManager:
                 ], emoji="📡")
             except Exception:
                 pass
-            return {"ok": True, "message": f"{'Rescan' if mode == 'rescan' else 'Scan'} started.",
+            return {"ok": True, "message": f"{'Rescan' if mode == 'rescan' else 'Quick scan' if mode == 'quick' else 'Scan'} started.",
                     "status": self.get_status()}
 
     async def cancel(self) -> Dict[str, Any]:
         if self.state["status"] != "running":
             return {"ok": False, "message": "No scan is currently running."}
         self._cancel = True
+        self._stop_event.set()
         self._online_gate.set()
         try:
             from Backend.helper import log_channel
@@ -469,6 +479,13 @@ class ScanManager:
             f"[ScanManager] Scanning {s['current_channel_name']} ({chat_id}) from id {current}"
             + (f" up to {effective_end}" if effective_end is not None else " (heuristic mode — probe unavailable)")
         )
+
+        if s["mode"] == "quick":
+            from Backend.helper import quick_scan
+            completed = await quick_scan.scan_channel(self, chat_id, str(ch_key), current, effective_end)
+            if completed:
+                LOGGER.info(f"[ScanManager] Finished {s['current_channel_name']} (quick scan)")
+            return completed
 
         empty_streak = 0
         batch_count = 0
@@ -582,18 +599,20 @@ class ScanManager:
         return getattr(probe, "id", None)
 
     #----- One bad message must not abort the whole batch (gather) and with it the scan
-    async def _process_message(self, client, message, chat_id: int) -> None:
+    async def _process_message(self, client, message, chat_id: int, known_sources: set | None = None) -> None:
         try:
-            await self._handle_message(client, message, chat_id)
+            await self._handle_message(client, message, chat_id, known_sources)
         except asyncio.CancelledError:
             raise
         except Exception as e:
             LOGGER.error(f"[ScanManager] Failed to process msg {getattr(message, 'id', '?')} in {chat_id}: {e}")
             self.state["counters"]["errors"] += 1
 
-    async def _handle_message(self, client, message, chat_id: int) -> None:
+    async def _handle_message(self, client, message, chat_id: int, known_sources: set | None = None) -> None:
         s = self.state
         db = self._db
+        #----- Quick scan only indexes: no skip channel, skip entries, deletions or thumbnails
+        quick = s.get("mode") == "quick"
 
         if is_skip_channel(message):
             s["counters"]["skipped_meta"] += 1
@@ -632,13 +651,19 @@ class ScanManager:
         channel_int = int(str(chat_id).replace("-100", ""))
 
         try:
-            if await self._stream_id_exists(channel_int, msg_id):
+            if (msg_id in known_sources if known_sources is not None
+                    else await self._stream_id_exists(channel_int, msg_id)):
                 s["counters"]["skipped_dup"] += 1
                 return
         except Exception as e:
             LOGGER.warning(f"[ScanManager] Dup-check error msg {msg_id}: {e}")
 
-        if await block_low_quality_upload(client, message, source="ScanManager"):
+        if quick:
+            blocked = (SettingsManager.current().low_quality_upload_mode != "off"
+                       and detect_low_quality(message.caption or "", getattr(file, "file_name", None) or ""))
+        else:
+            blocked = await block_low_quality_upload(client, message, source="ScanManager")
+        if blocked:
             s["counters"]["skipped_low_quality"] = s["counters"].get("skipped_low_quality", 0) + 1
             return
 
@@ -658,6 +683,8 @@ class ScanManager:
 
         if metadata_info is None:
             s["counters"]["skipped_meta"] += 1
+            if quick:
+                return
             try:
                 await route_to_skip_channel(client, message, reason=skip_info or None, source="ScanManager")
             except Exception as e:
@@ -666,11 +693,17 @@ class ScanManager:
 
         title_clean = finalize_media_name(title, bool(metadata_info.get('group_key')))
         encoded = metadata_info.get("encoded_string") or await encode_string({"chat_id": channel_int, "msg_id": msg_id})
-        await apply_video_thumb_to_metadata(metadata_info, message, encoded, client)
+        if not quick:
+            await apply_video_thumb_to_metadata(metadata_info, message, encoded, client)
 
-        insert_status: dict = {}
+        insert_status: dict = {"keep_files": True} if quick else {}
         try:
-            async with self._db_lock:
+            from Backend.pyrofork.plugins.receiver import db_lock
+            #----- db_lock keeps parallel bots and live ingestion from overwriting each other
+            async with db_lock, self._db_lock:
+                if quick and await self._stream_id_exists(channel_int, msg_id):
+                    s["counters"]["skipped_dup"] += 1
+                    return
                 updated_id = await db.insert_media(
                     metadata_info,
                     channel=channel_int,
@@ -683,6 +716,8 @@ class ScanManager:
             if updated_id:
                 if insert_status.get("advanced_filter_skipped"):
                     s["counters"]["skipped_dup"] += 1
+                    if quick:
+                        return
                     await route_to_skip_channel(
                         client, message,
                         reason=make_reason(
@@ -700,6 +735,8 @@ class ScanManager:
                         await stamp_caption_with_id(message, metadata_info)
             else:
                 s["counters"]["skipped_meta"] += 1
+                if quick:
+                    return
                 await record_skipped_message(message, make_reason("insert_failed", title_clean), source="ScanManager")
         except Exception as e:
             LOGGER.error(f"[ScanManager] DB insert error msg {msg_id}: {e}")

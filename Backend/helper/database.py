@@ -1595,7 +1595,8 @@ class Database:
         except Exception as e:
             LOGGER.error(f"Failed to delete split part message: {e}")
 
-    async def _merge_split_part(self, qualities: List[dict], quality_to_update: dict) -> List[dict]:
+    async def _merge_split_part(self, qualities: List[dict], quality_to_update: dict,
+                                keep_files: bool = False) -> List[dict]:
         group_key = quality_to_update.get("group_key")
         incoming_parts = quality_to_update.get("parts") or []
         if not incoming_parts:
@@ -1609,7 +1610,7 @@ class Database:
             if group_key is not None and q.get("group_key") == group_key:
                 existing_parts = q.get("parts") or []
 
-                if replace_mode:
+                if replace_mode and not keep_files:
                     for old_part in existing_parts:
                         if old_part.get("part_number") != new_part.get("part_number"):
                             continue
@@ -1675,7 +1676,8 @@ class Database:
             return False
 
     #----- Auto-replace: a better (non CAM/TS) copy arriving drops the CAM/TS copies of the same movie/episode
-    async def _drop_low_quality(self, existing_qualities: List[dict], quality_to_update: dict) -> List[dict]:
+    async def _drop_low_quality(self, existing_qualities: List[dict], quality_to_update: dict,
+                                keep_files: bool = False) -> List[dict]:
         settings = SettingsManager.current()
         if not settings.low_quality_auto_replace or detect_low_quality(quality_to_update.get("name") or ""):
             return existing_qualities
@@ -1691,7 +1693,7 @@ class Database:
                     kept.append(q)
             for q in dropped:
                 LOGGER.info(f"Auto-replace: removed low-quality copy '{q.get('name')}' (better copy '{quality_to_update.get('name')}' arrived).")
-                if settings.low_quality_auto_replace_delete_file:
+                if settings.low_quality_auto_replace_delete_file and not keep_files:
                     await self._queue_quality_deletion(q)
             return kept
         except Exception as e:
@@ -1702,7 +1704,9 @@ class Database:
         self, existing_qualities: List[dict], quality_to_update: dict,
         is_personal: bool = False, status: Optional[dict] = None
     ) -> List[dict]:
-        existing_qualities = await self._drop_low_quality(existing_qualities, quality_to_update)
+        #----- keep_files (quick scan): update the library but leave Telegram messages untouched
+        keep_files = bool((status or {}).get("keep_files"))
+        existing_qualities = await self._drop_low_quality(existing_qualities, quality_to_update, keep_files)
         existing_qualities = [with_video_part(q) for q in existing_qualities]
         quality_to_update = with_video_part(quality_to_update)
         target_quality = quality_to_update.get("quality")
@@ -1722,7 +1726,7 @@ class Database:
                     if q.get("quality") == target_quality
                     and q.get("group_key") != incoming_group_key
                 ]
-                for q in stale:
+                for q in [] if keep_files else stale:
                     await self._queue_quality_deletion(q)
                 existing_qualities = [
                     q for q in existing_qualities
@@ -1731,7 +1735,7 @@ class Database:
                         and q.get("group_key") != incoming_group_key
                     )
                 ]
-            return await self._merge_split_part(existing_qualities, quality_to_update)
+            return await self._merge_split_part(existing_qualities, quality_to_update, keep_files)
 
         #----- Incoming is a normal (non-split) file; a re-save of the same message is never its own duplicate.
         existing_qualities = [q for q in existing_qualities if q.get("id") != quality_to_update.get("id")]
@@ -1758,7 +1762,9 @@ class Database:
                 stale = [q for q, sig in old if is_redundant(sig, new_sig)]
             filtering = (SettingsManager.current().advanced_file_filtering and not is_personal
                          and not (status or {}).get("no_tag_filter"))
-            if filtering and stale and SettingsManager.current().skip_channel:
+            if keep_files:
+                pass
+            elif filtering and stale and SettingsManager.current().skip_channel:
                 #----- Filtered-out copies follow the skip channel settings instead of being deleted outright
                 create_task(self._route_filtered(stale, quality_to_update.get("name")))
             else:
