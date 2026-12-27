@@ -2375,15 +2375,7 @@ async def get_streams(
         if filtered:
             streams = filtered
 
-    if not streams:
-        prompt = None
-        if not media_details:
-            try:
-                from Backend.helper.stream_requests import stream_request_prompt
-                prompt = await stream_request_prompt(token, id, media_type)
-            except Exception as e:
-                LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
-        return {"streams": broadcast_cards + ([prompt] if prompt else [])}
+    prompt = None
 
     # If every indexed movie copy is theatrical, show one title-level warning
     # instead of repeating a CAMRip warning on each playable stream.
@@ -2405,7 +2397,7 @@ async def get_streams(
                         ott_released = status.get("state") in ("streaming", "released")
                     except Exception as exc:
                         LOGGER.debug("Theatrical-only OTT date lookup skipped: %s", exc)
-                date_line = f"\nIndia OTT release: {ott_date}" if ott_date else "\nIndia OTT release date is not available yet."
+                date_line = f"\nIndia OTT release: {ott_date}" if ott_date else ""
                 notice_text = (
                     "Released on OTT but only CAMRip is available for now." if ott_released
                     else "Only CAM/TS theatrical copies are available for this title."
@@ -2438,9 +2430,16 @@ async def get_streams(
         if name_count[s["name"]] > 1 and SettingsManager.current().stream_formatter == "default":
             seen[s["name"]] = seen.get(s["name"], 0) + 1
             s["name"] = f"{s['name']} ({seen[s['name']]})"
-    if theatrical_notice:
-        streams.insert(0, theatrical_notice)
-    streams = broadcast_cards + streams
+    if not streams and not theatrical_notice and not media_details:
+        try:
+            from Backend.helper.stream_requests import stream_request_prompt
+            prompt = await stream_request_prompt(token, id, media_type)
+        except Exception as e:
+            LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
+    # Warning is deliberately the first item, ahead of broadcast cards and playable streams.
+    streams = ([theatrical_notice] if theatrical_notice else []) + broadcast_cards + streams
+    if prompt:
+        streams.append(prompt)
     return {"streams": streams}
 
 #----- Opened from the "Request this title" entry in the stream list
