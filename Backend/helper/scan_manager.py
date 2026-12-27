@@ -85,6 +85,7 @@ class ScanManager:
         self._db = None
         self._task: Optional[asyncio.Task] = None
         self._cancel = False
+        self._discard = False
         self._restart_requested = False
         self._restart_checkpoint = asyncio.Event()
         self._stop_event = asyncio.Event()
@@ -332,6 +333,10 @@ class ScanManager:
                     self.state["counters"] = self._blank_counters()
 
             self.state["mode"] = mode
+            #----- Where each channel stood before this job, so Cancel can put it back
+            if mode == "rescan" or not resume_existing:
+                self.state["cursor_backup"] = dict(self.state["cursors"])
+            self._discard = False
             if start_id is not None and end_id is not None:
                 self.state["start_id"] = int(start_id)
                 self.state["end_id"] = int(end_id)
@@ -366,7 +371,7 @@ class ScanManager:
             return {"ok": True, "message": f"{'Rescan' if mode == 'rescan' else 'Quick scan' if mode == 'quick' else 'Scan'} started.",
                     "status": self.get_status()}
 
-    async def cancel(self) -> Dict[str, Any]:
+    async def stop(self) -> Dict[str, Any]:
         if self.state["status"] != "running":
             return {"ok": False, "message": "No scan is currently running."}
         self._cancel = True
@@ -374,10 +379,37 @@ class ScanManager:
         self._online_gate.set()
         try:
             from Backend.helper import log_channel
-            log_channel.log_task("cancel", "Channel Scan", emoji="📡")
+            log_channel.log_task("cancel" if self._discard else "pause", "Channel Scan", emoji="📡")
         except Exception:
             pass
-        return {"ok": True, "message": "Stop requested — the scan will pause after the current batch."}
+        return {"ok": True, "message": "Pausing — the scan can be resumed."}
+
+    #----- Drop the job for good (stop() keeps it resumable)
+    async def cancel(self) -> Dict[str, Any]:
+        async with self._lock:
+            if self._task and not self._task.done() and self.state["status"] == "running":
+                self._discard = True
+                await self.stop()
+                return {"ok": True, "message": "Cancelling the scan…"}
+            if self.state["status"] in ("paused", "cancelled") and self.state["pending"]:
+                await self._discard_job()
+                return {"ok": True, "message": "Scan cancelled."}
+            return {"ok": False, "message": "There is no scan to cancel."}
+
+    async def _discard_job(self) -> None:
+        s = self.state
+        backup = s.get("cursor_backup")
+        if backup is not None:
+            for ch in s["pending"]:
+                if ch in backup:
+                    s["cursors"][ch] = backup[ch]
+                else:
+                    s["cursors"].pop(ch, None)
+        s.update(status="cancelled", pending=[], selected_channels=[], current_channel=None,
+                 current_channel_name="", current_id=0, current_target_id=0,
+                 start_id=None, end_id=None, finished_at=_now())
+        self._discard = False
+        await self._persist()
 
     async def _run(self, client) -> None:
         try:
@@ -448,6 +480,8 @@ class ScanManager:
                 ], emoji="📡")
             except Exception:
                 pass
+            if self._discard:
+                await self._discard_job()
 
     async def _scan_channel(self, client, chat_id: int, ch_key: str) -> bool:
         s = self.state

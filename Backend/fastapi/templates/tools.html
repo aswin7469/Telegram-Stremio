@@ -408,8 +408,11 @@
             <button class="btn btn-warning" id="rescan-btn" onclick="confirmRescan()">
                 <i class="fa-solid fa-arrows-rotate"></i> Rescan (wipe & re-index)
             </button>
+            <button class="btn btn-ghost" id="scan-pause-btn" onclick="pauseScan()" disabled>
+                <i class="fa-solid fa-pause"></i> Pause
+            </button>
             <button class="btn btn-danger" id="scan-cancel-btn" onclick="cancelScan()" disabled>
-                <i class="fa-solid fa-stop"></i> Stop
+                <i class="fa-solid fa-stop"></i> Cancel
             </button>
         </div>
         <p class="hint mt-3" id="scan-error" style="color:var(--danger);display:none"></p>
@@ -1091,11 +1094,23 @@ function confirmRescan() {
     startScan('rescan');
 }
 
+async function pauseScan() {
+    try {
+        const res = await fetch('/api/admin/tools/scan/pause', { method: 'POST' });
+        const data = await res.json();
+        showToast(data.message || 'Pause requested.', data.ok ? 'info' : 'error', 'Scanner');
+    } catch (e) {
+        showToast('Network error.', 'error', 'Error');
+    }
+}
+
 async function cancelScan() {
+    if (!confirm('Cancel this scan? Files already indexed stay, but the scan cannot be resumed.')) return;
     try {
         const res = await fetch('/api/admin/tools/scan/cancel', { method: 'POST' });
         const data = await res.json();
-        showToast(data.message || 'Stop requested.', data.ok ? 'info' : 'error', 'Scanner');
+        showToast(data.message || 'Cancel requested.', data.ok ? 'info' : 'error', 'Scanner');
+        startScanPolling();
     } catch (e) {
         showToast('Network error.', 'error', 'Error');
     }
@@ -1139,6 +1154,8 @@ function renderScan(s) {
     const rescanBtn = document.getElementById('rescan-btn');
     const startLabel = document.getElementById('scan-start-label');
     const errEl = document.getElementById('scan-error');
+    const pauseBtn = document.getElementById('scan-pause-btn');
+    pauseBtn.disabled = !s.is_running;
     const quickBtn = document.getElementById('quick-scan-btn');
     const quickLabel = document.getElementById('quick-scan-label');
 
@@ -1161,7 +1178,7 @@ function renderScan(s) {
         errEl.style.display = 'none';
     } else {
         bar.classList.remove('indeterminate');
-        startBtn.disabled = false; rescanBtn.disabled = false; cancelBtn.disabled = true;
+        startBtn.disabled = false; rescanBtn.disabled = false; cancelBtn.disabled = !s.resumable;
 
         if (s.resumable) {
             startLabel.textContent = s.mode === 'quick' ? 'Start Scan' : 'Resume Scan';
