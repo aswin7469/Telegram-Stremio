@@ -42,7 +42,7 @@ def _value(doc: dict, media_type: str, sort_by: str) -> float:
         else:
             files = [f for s in doc.get("seasons") or [] for e in s.get("episodes") or []
                      for f in e.get("telegram") or []]
-        return max((_bytes(f.get("size")) for f in files), default=0.0)
+        return sum((_bytes(f.get("size")) for f in files), 0.0)
     updated = doc.get("updated_on")
     return updated.timestamp() if hasattr(updated, "timestamp") else 0.0
 
