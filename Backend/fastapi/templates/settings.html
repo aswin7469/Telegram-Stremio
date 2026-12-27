@@ -1429,7 +1429,7 @@ document.addEventListener('DOMContentLoaded', sessLoadStatus);
     <div class="settings-card" id="contributors-card">
         <div class="flex items-center justify-between flex-wrap gap-2" style="margin-bottom:.35rem">
             <h2 style="margin-bottom:0"><i class="fa-solid fa-people-group"></i> Contributors</h2>
-            <a href="https://github.com/weebzone/Telegram-Stremio/graphs/contributors" target="_blank" rel="noopener" class="text-sm" style="color:var(--primary)">View on GitHub <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i></a>
+            <a href="https://github.com/aswin7469/Telegram-Stremio/graphs/contributors" target="_blank" rel="noopener" class="text-sm" style="color:var(--primary)">View on GitHub <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i></a>
         </div>
         <p class="hint" style="margin-bottom:1rem">The people who build Telegram Stremio. Updated live from GitHub.</p>
         <div id="contributors" class="contrib-grid" aria-live="polite">
@@ -1453,7 +1453,7 @@ document.addEventListener('DOMContentLoaded', sessLoadStatus);
 document.addEventListener('DOMContentLoaded', async function contributors() {
     const box = document.getElementById('contributors');
     if (!box) return;
-    const KEY = 'tgs-contributors', TTL = 6 * 3600 * 1000;
+    const KEY = 'tgs-caitlin-contributors', TTL = 6 * 3600 * 1000;
     const render = list => {
         box.innerHTML = list.length ? list.map(c => `
             <a class="contrib" href="${escapeHtml(c.html_url)}" target="_blank" rel="noopener">
@@ -1466,13 +1466,13 @@ document.addEventListener('DOMContentLoaded', async function contributors() {
     if (cached?.list) render(cached.list);
     if (cached && Date.now() - cached.at < TTL) return;
     try {
-        const res = await fetch('https://api.github.com/repos/weebzone/Telegram-Stremio/contributors?per_page=100', { headers: { Accept: 'application/vnd.github+json' } });
+        const res = await fetch('https://api.github.com/repos/aswin7469/Telegram-Stremio/contributors?per_page=100', { headers: { Accept: 'application/vnd.github+json' } });
         if (!res.ok) throw new Error(res.status);
         const list = (await res.json()).filter(c => c.type !== 'Bot').map(({ login, avatar_url, html_url, contributions }) => ({ login, avatar_url, html_url, contributions }));
         render(list);
         try { localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), list })); } catch (e) {}
     } catch (e) {
-        if (!cached?.list) box.innerHTML = '<p class="hint">GitHub could not be reached right now. <a href="https://github.com/weebzone/Telegram-Stremio/graphs/contributors" target="_blank" rel="noopener" style="color:var(--primary)">See the list on GitHub</a>.</p>';
+        if (!cached?.list) box.innerHTML = '<p class="hint">GitHub could not be reached right now. <a href="https://github.com/aswin7469/Telegram-Stremio/graphs/contributors" target="_blank" rel="noopener" style="color:var(--primary)">See the list on GitHub</a>.</p>';
     }
 });
 </script>
