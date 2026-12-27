@@ -1527,6 +1527,10 @@ function releaseNotes(d) {
     const where = o.region && o.region !== 'IN' ? ` (${esc(o.region)})` : '';
     notes.push(`<div class="rnote info"><i class="fa-solid fa-tv"></i><span><b>OTT release ${relDays(o.days)}.</b> Streaming from ${esc(formatDate(o.date))}${where}.</span></div>`);
   }
+  if (!st.ott_release && st.ott_release_date) {
+    const where = st.ott_release_region && st.ott_release_region !== 'IN' ? ` (${esc(st.ott_release_region)})` : '';
+    notes.push(`<div class="rnote info"><i class="fa-solid fa-tv"></i><span><b>OTT release date:</b> ${esc(formatDate(st.ott_release_date))}${where}.</span></div>`);
+  }
   if (st.next_episode) {
     const n = st.next_episode;
     const code = n.season != null && n.episode != null ? `S${String(n.season).padStart(2, '0')}E${String(n.episode).padStart(2, '0')}` : 'The next episode';

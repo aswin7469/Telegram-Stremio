@@ -123,6 +123,8 @@ async def get_status(media_type: str, tmdb_id: Any) -> Dict[str, Any]:
         nxt_days = _days_until(nxt["date"]) if nxt and nxt.get("date") else None
         out["ongoing"] = bool(started and nxt_days is not None and 0 <= nxt_days <= 7)
         premiere = str((nxt or {}).get("date") or first_air)
+        if _DATE_RE.match(premiere):
+            out["ott_release_date"] = premiere
         pdays = _days_until(premiere) if not last else None
         if pdays is not None and 0 <= pdays <= OTT_WINDOW_DAYS:
             # Not premiered yet: upcoming (not ongoing), requests stay closed.
@@ -141,6 +143,9 @@ async def get_status(media_type: str, tmdb_id: Any) -> Dict[str, Any]:
         )
     else:
         ott, region = await _earliest_digital(detail.get("release_dates") or {}, imdb, tid)
+        if ott:
+            out["ott_release_date"] = ott
+            out["ott_release_region"] = region
         today = today_ist().isoformat()
         released = bool(ott and ott <= today)
         out.update(_movie_release_state(detail, released))

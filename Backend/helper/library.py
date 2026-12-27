@@ -796,7 +796,7 @@ async def get_missing_details(media_type: str, tmdb_id: Any = None, imdb_id: str
         "tmdb_id": tid,
         "imdb_id": imdb,
         "overview": status.get("overview") or "",
-        "status": {k: v for k, v in status.items() if k in ("ongoing", "next_episode", "ott_release", "cinema_release", "in_theaters", "ott_released", "coming_soon")},
+        "status": {k: v for k, v in status.items() if k in ("ongoing", "next_episode", "ott_release", "ott_release_date", "ott_release_region", "cinema_release", "in_theaters", "ott_released", "coming_soon")},
         "nuvio_url": f"/open/nuvio/{col}/{stremio_id}" if stremio_id else None,
         "backdrop": (f"https://image.tmdb.org/t/p/w780{status['backdrop_path']}"
                      if status.get("backdrop_path") else ""),
