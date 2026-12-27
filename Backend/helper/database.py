@@ -1637,6 +1637,28 @@ class Database:
             result.append(quality_to_update)
         return result
 
+    #----- Copy files superseded by Advanced file filtering to the skip channel. The original is
+    #----- removed only when "delete original" is on and the copy succeeded.
+    async def _route_filtered(self, qualities: List[dict], kept_name) -> None:
+        from Backend.helper.skip_channel import route_to_skip_channel
+        from Backend.helper.skip_reasons import make_reason
+        from Backend.pyrofork.bot import StreamBot
+
+        reason = make_reason("advanced_filter", f"Covered by newer file: {kept_name or 'an indexed variant'}")
+        for quality in qualities:
+            try:
+                parts = quality.get("parts")
+                if not parts:
+                    decoded = await decode_string(quality.get("id"))
+                    parts = decoded.get("parts") or [decoded]
+                for part in parts:
+                    message = await StreamBot.get_messages(int(f"-100{part['chat_id']}"), int(part["msg_id"]))
+                    if message and not message.empty:
+                        await route_to_skip_channel(StreamBot, message, reason=reason,
+                                                    source="Advanced File Filtering", delete_original=True)
+            except Exception as e:
+                LOGGER.error(f"Advanced file filtering: could not move '{quality.get('name')}' to the skip channel: {e}")
+
     #----- Identity of a non-split stream for duplicate protection (quality + name + size)
     @staticmethod
     def _dup_key(quality: dict) -> tuple:
@@ -1734,8 +1756,14 @@ class Database:
                     return existing_qualities
                 #----- Replace only the copies the new file fully covers
                 stale = [q for q, sig in old if is_redundant(sig, new_sig)]
-            for q in stale:
-                await self._queue_quality_deletion(q)
+            filtering = (SettingsManager.current().advanced_file_filtering and not is_personal
+                         and not (status or {}).get("no_tag_filter"))
+            if filtering and stale and SettingsManager.current().skip_channel:
+                #----- Filtered-out copies follow the skip channel settings instead of being deleted outright
+                create_task(self._route_filtered(stale, quality_to_update.get("name")))
+            else:
+                for q in stale:
+                    await self._queue_quality_deletion(q)
             existing_qualities = [q for q in existing_qualities if q not in stale]
             existing_qualities.append(quality_to_update)
             return existing_qualities

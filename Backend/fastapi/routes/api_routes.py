@@ -1377,6 +1377,20 @@ def expand_telegram_link_range_safe(url) -> list:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+async def _skip_filtered_manual_add(client, chat_id, msg_id, duplicate_of) -> None:
+    from Backend.helper.skip_channel import route_to_skip_channel
+    from Backend.helper.skip_reasons import make_reason
+    try:
+        message = await client.get_messages(int(f"-100{str(chat_id).replace('-100', '')}"), int(msg_id))
+        if message and not message.empty:
+            await route_to_skip_channel(
+                client, message, source="Advanced File Filtering", delete_original=True,
+                reason=make_reason("advanced_filter", f"Same codec, cuts and tags as existing file: {duplicate_of or 'an indexed variant'}"),
+            )
+    except Exception as e:
+        LOGGER.warning(f"[AdvancedFilter] Could not move manually added message {msg_id} to the skip channel: {e}")
+
+
 async def manual_add_media_api(payload: dict) -> dict:
     media_type = payload.get("media_type")
     if media_type not in ("movie", "tv"):
@@ -1534,13 +1548,17 @@ async def manual_add_media_api(payload: dict) -> dict:
             metadata_info["episode_number"] = number
             metadata_info["episode_title"] = f"S{season_number:02d}E{number:02d}"
             part_name = part["name"]
+        insert_status = {"preserve_quality_variants": True} if range_expanded or detection != "fixed" else {}
         updated_id = await db.insert_media(
             metadata_info, channel=p_channel, msg_id=p_msg,
             size=part["size"], name=part_name, raw_size=int(part.get("raw_size") or 0),
-            status={"preserve_quality_variants": True} if range_expanded or detection != "fixed" else None,
+            status=insert_status,
         )
         if not updated_id:
             raise HTTPException(status_code=500, detail="Failed to add media (validation error).")
+        if insert_status.get("advanced_filter_skipped"):
+            await _skip_filtered_manual_add(client, p_channel, p_msg, insert_status.get("duplicate_of"))
+            continue
         await stamp_caption_by_ref(client, p_channel, p_msg, metadata_info)
 
     result_tmdb_id = base["tmdb_id"]
