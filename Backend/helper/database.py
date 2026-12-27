@@ -2172,6 +2172,42 @@ class Database:
                 return col.find_one({"tmdb_id": int(tmdb_id)}, projection)
             return None
 
+        def _combined_files(tv_show, target_season, target_episode):
+            """Return only season-pack files that cover the requested episode."""
+            import re
+            from Backend.helper.metadata import COMBINED_EPISODE_BASE, COMBINED_SEASON
+            range_re = re.compile(r"E(\d{1,4})\s*-\s*E(\d{1,4})", re.IGNORECASE)
+            matched = []
+            for season_doc in tv_show.get("seasons", []):
+                try:
+                    season_number_value = int(season_doc.get("season_number") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if season_number_value != COMBINED_SEASON:
+                    continue
+                for pack_ep in season_doc.get("episodes", []):
+                    try:
+                        owner_season = int(pack_ep.get("episode_number") or 0) - COMBINED_EPISODE_BASE
+                    except (TypeError, ValueError):
+                        continue
+                    if owner_season != int(target_season or 0):
+                        continue
+                    for file_doc in pack_ep.get("telegram") or []:
+                        quality = str((file_doc or {}).get("quality") or "")
+                        filename = str((file_doc or {}).get("name") or "")
+                        match = range_re.search(quality) or range_re.search(filename)
+                        if match:
+                            start, end = int(match.group(1)), int(match.group(2))
+                            if start <= int(target_episode or 0) <= end:
+                                matched.append({**file_doc, "_combined_pack": {
+                                    "season": owner_season, "start": start, "end": end
+                                }})
+                        elif re.search(r"\bfull\b|\bcombined\b", quality + " " + filename, re.IGNORECASE):
+                            matched.append({**file_doc, "_combined_pack": {
+                                "season": owner_season, "start": None, "end": None
+                            }})
+            return matched
+
         for db_idx in range(self.current_db_index, 0, -1):
             db_key = f"storage_{db_idx}"
 
@@ -2182,18 +2218,23 @@ class Database:
                         for episode in season.get("episodes", []):
                             if episode.get("absolute_episode") == absolute_episode:
                                 details = convert_objectid_to_str(episode)
+                                target_season = season.get("season_number")
+                                target_episode = episode.get("episode_number")
                                 details.update({
                                     "imdb_id": tv_show.get("imdb_id") or imdb_id,
                                     "kitsu_id": tv_show.get("kitsu_id") or kitsu_id,
                                     "type": "tv",
                                     "title": tv_show.get("title"),
                                     "is_anime": tv_show.get("is_anime"),
-                                    "season_number": season.get("season_number"),
-                                    "episode_number": episode.get("episode_number"),
+                                    "season_number": target_season,
+                                    "episode_number": target_episode,
                                     "absolute_episode": absolute_episode,
                                     "backdrop": episode.get("episode_backdrop"),
                                     "db_index": db_idx
                                 })
+                                combined_files = _combined_files(tv_show, target_season, target_episode)
+                                if "telegram" in details or combined_files:
+                                    details["telegram"] = list(details.get("telegram") or []) + combined_files
                                 return details
                     if season_number is None and episode_number is None:
                         for season in tv_show.get("seasons", []):
@@ -2234,7 +2275,24 @@ class Database:
                                         "backdrop": episode.get("episode_backdrop"),
                                         "db_index": db_idx
                                     })
+                                    combined_files = _combined_files(tv_show, season_number, episode_number)
+                                    if "telegram" in details or combined_files:
+                                        details["telegram"] = list(details.get("telegram") or []) + combined_files
                                     return details
+                    # Combined packs can be the only indexed copy for an episode.
+                    packs = _combined_files(tv_show, season_number, episode_number)
+                    if packs:
+                        details = {
+                            "telegram": packs,
+                            "imdb_id": tv_show.get("imdb_id") or imdb_id,
+                            "kitsu_id": tv_show.get("kitsu_id") or kitsu_id,
+                            "tmdb_id": tv_show.get("tmdb_id") or tmdb_id,
+                            "type": "tv", "title": tv_show.get("title"),
+                            "is_anime": tv_show.get("is_anime"),
+                            "season_number": season_number, "episode_number": episode_number,
+                            "db_index": db_idx,
+                        }
+                        return details
             
             elif season_number is not None and absolute_episode is None:
                 tv_show = await _find_doc(self.dbs[db_key]["tv"])

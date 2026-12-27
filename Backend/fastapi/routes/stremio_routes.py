@@ -2303,7 +2303,11 @@ async def get_streams(
                 size = quality.get("size", "")
                 size_bytes = parse_size_to_bytes(size)
 
-                combined = parse_combined_episodes(filename) if is_combined else None
+                combined = quality.get("_combined_pack")
+                if not combined and is_combined:
+                    combined = parse_combined_episodes(filename) or parse_combined_episodes(quality_str)
+                    if not combined:
+                        combined = {"season": episode_num - COMBINED_EPISODE_BASE, "start": None, "end": None}
                 episode_start = combined.get("start") or 0 if combined else 0
                 name_key = combined_name_key(filename) if combined else ""
 
@@ -2332,9 +2336,12 @@ async def get_streams(
                     if quality.get("video_part"):
                         name = f"{name} Part {quality['video_part']}"
                     if combined:
-                        label = "Full" if combined.get("start") is None else f"E{combined['start']:02d}-E{combined['end']:02d}"
+                        if combined.get("start") is None:
+                            label = f"S{int(combined.get('season') or season_num or 0):02d}-Combined"
+                        else:
+                            label = f"E{combined['start']:02d}-E{combined['end']:02d}"
                         if label.lower() not in name.lower():
-                            name = f"{name} {label}"
+                            name = f"{name} [{label}]"
                     streams.append({"name": f"{name} {suffix}".strip(), "title": title, "url": url, "size_bytes": size_bytes,
                                     "episode_start": episode_start, "name_key": name_key, "sort_name": sort_name,
                                     "behaviorHints": {"bingeGroup": _binge_group(quality_str, suffix)}})

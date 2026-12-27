@@ -12,7 +12,7 @@ from Backend.helper.metadata.providers.cinemeta import get_detail
 from Backend.logger import LOGGER
 
 # Bump when the shape / meaning of the cached coverage_map changes.
-COVERAGE_VERSION = 2
+COVERAGE_VERSION = 3
 _RANGE_RE = re.compile(r"E(\d{1,4})\s*-\s*E(\d{1,4})", re.IGNORECASE)
 
 
@@ -82,8 +82,11 @@ def combined_packs(doc: dict) -> Dict[int, dict]:
                 continue
             pack = packs.setdefault(n, {"full": False, "ranges": []})
             for f in ep.get("telegram") or []:
+                # Quality normally carries the normalized range label. Fall back
+                # to the filename for older/manual records where it does not.
                 label = str((f or {}).get("quality") or "")
-                m = _RANGE_RE.search(label)
+                filename = str((f or {}).get("name") or "")
+                m = _RANGE_RE.search(label) or _RANGE_RE.search(filename)
                 if m:
                     a, b = int(m.group(1)), int(m.group(2))
                     if a <= b:
