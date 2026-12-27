@@ -22,6 +22,7 @@ from Backend.logger import LOGGER
 
 _PENDING = {}
 _PENDING_TTL = 600
+_ACTIVATE_LOCK = asyncio.Lock()
 
 
 async def _cleanup_pending():
@@ -95,19 +96,31 @@ async def get_active_session_string() -> str:
 
 
 async def _activate(session_string: str) -> None:
-    try:
-        if botmod.Userbot is None:
-            botmod.build_userbot(session_string)
-            await botmod.Userbot.start()
-            botmod.Userbot.username = getattr(botmod.Userbot.me, "username", None)
-            LOGGER.info("Userbot session activated live from stored session.")
-        for mod in (global_search, task_manager):
-            try:
-                mod._userbot_session_dead = False
-            except Exception:
-                pass
-    except Exception as e:
-        LOGGER.warning(f"[SESSION] Live Userbot activation failed (restart to apply): {e}")
+    async with _ACTIVATE_LOCK:
+        try:
+            if botmod.Userbot is None:
+                botmod.build_userbot(session_string)
+                await botmod.Userbot.start()
+                botmod.Userbot.username = getattr(botmod.Userbot.me, "username", None)
+                LOGGER.info("Userbot session activated live from stored session.")
+            for mod in (global_search, task_manager):
+                try:
+                    mod._userbot_session_dead = False
+                except Exception:
+                    pass
+        except Exception as e:
+            #----- Drop the half-started client so the next attempt builds a fresh one
+            botmod.Userbot = None
+            LOGGER.warning(f"[SESSION] Live Userbot activation failed: {e}")
+
+
+#----- True when the user session is ready; activates the stored one if it is not running yet
+async def ensure_userbot_ready() -> bool:
+    if botmod.Userbot is None:
+        session_string = await get_active_session_string()
+        if session_string:
+            await _activate(session_string)
+    return task_manager._userbot_usable()
 
 
 #----- The Cloudflare Worker streams global results with this session; tell it to reload

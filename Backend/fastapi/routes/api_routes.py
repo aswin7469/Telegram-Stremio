@@ -2990,8 +2990,8 @@ async def restart_app_api() -> dict:
 #----- Export indexed media to a destination channel using the connected bot pool.
 async def export_media_add_bots_api(payload: dict | None = None) -> dict:
     """Use the shared Bot Admin Manager task for channel bot promotion."""
-    from Backend.helper.task_manager import _ensure_userbot_ready
-    if not await _ensure_userbot_ready():
+    from Backend.helper.session_auth import ensure_userbot_ready
+    if not await ensure_userbot_ready():
         raise HTTPException(status_code=503, detail="Connect your Telegram user session in Settings first.")
     payload = payload or {}
     channel_id = _norm_chat_id(payload.get("channel_id"))
@@ -3069,8 +3069,8 @@ async def get_media_import_config_api() -> dict:
 
 async def media_import_start_api(payload: dict | None = None) -> dict:
     from Backend.helper.media_import import media_import_manager
-    from Backend.helper.task_manager import _ensure_userbot_ready
-    if not await _ensure_userbot_ready():
+    from Backend.helper.session_auth import ensure_userbot_ready
+    if not await ensure_userbot_ready():
         raise HTTPException(status_code=503, detail="Connect your Telegram user session in Settings before importing.")
     payload = payload or {}
     source = _norm_chat_id(payload.get("source_channel"))
