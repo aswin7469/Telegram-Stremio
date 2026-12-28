@@ -2400,18 +2400,11 @@ async def get_streams(
                 movie_tmdb_id = tmdb_id or media_details.get("tmdb_id")
                 if movie_tmdb_id:
                     try:
-                        from Backend.helper.ott_radar import (
-                            title_status, _short_date, stored_release_date, today_ist)
+                        from Backend.helper.ott_radar import _short_date, stored_release_date, today_ist
                         stored = await stored_release_date("movie", movie_tmdb_id)
                         if stored:
                             ott_date = _short_date(stored)
                             ott_released = stored <= today_ist().isoformat()
-                        else:
-                            #----- Older than anything the sync has seen: look it up (cached)
-                            status = await title_status("movie", int(movie_tmdb_id))
-                            if status.get("date"):
-                                ott_date = _short_date(status["date"])
-                            ott_released = status.get("state") in ("streaming", "released")
                     except Exception as exc:
                         LOGGER.debug("Theatrical-only OTT date lookup skipped: %s", exc)
                 date_line = f"\nIndia OTT release: {ott_date}" if ott_date else ""
