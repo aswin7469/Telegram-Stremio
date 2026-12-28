@@ -16,6 +16,7 @@ from pyrogram.errors import UserNotParticipant
 import httpx
 
 from Backend import __version__, db
+from Backend.helper.stream_order import stream_order_key
 from Backend.helper.poster_provider import _abs_media_url, _apply_fanart, _poster_url
 from Backend.helper.multipart_video import with_video_part
 from Backend.helper.database import META_PROJECTION
@@ -2344,6 +2345,7 @@ async def get_streams(
                             name = f"{name} [{label}]"
                     streams.append({"name": f"{name} {suffix}".strip(), "title": title, "url": url, "size_bytes": size_bytes,
                                     "episode_start": episode_start, "name_key": name_key, "sort_name": sort_name,
+                                    "file_name": filename, "is_part": bool(quality.get("video_part")),
                                     "behaviorHints": {"bingeGroup": _binge_group(quality_str, suffix)}})
 
                 if cf_url:
@@ -2419,15 +2421,10 @@ async def get_streams(
             LOGGER.debug("Theatrical-only stream notice skipped: %s", exc)
 
     ascending = config.get("quality_sort") == "asc"
+    streams.sort(key=lambda s: stream_order_key(s, get_resolution_priority, ascending))
     if is_combined:
-        streams.sort(key=lambda s: s.get("episode_start", 0))
-        streams.sort(key=lambda s: s.get("name_key", ""))
-        streams.sort(key=lambda s: get_resolution_priority(s.get("sort_name", s.get("name", ""))), reverse=not ascending)
-    else:
-        streams.sort(
-            key=lambda s: (get_resolution_priority(s.get("sort_name", s.get("name", ""))), s.get("size_bytes", 0)),
-            reverse=not ascending
-        )
+        #----- Combined packs stay grouped by episode range (stable sort keeps the order above)
+        streams.sort(key=lambda s: (s.get("name_key", ""), s.get("episode_start", 0)))
     name_count: dict = {}
     for s in streams:
         name_count[s["name"]] = name_count.get(s["name"], 0) + 1
@@ -2443,6 +2440,9 @@ async def get_streams(
             prompt = await stream_request_prompt(token, id, media_type)
         except Exception as e:
             LOGGER.warning(f"[STREAM REQUEST] prompt failed for {id}: {e}")
+    for s in streams:
+        s.pop("file_name", None)
+        s.pop("is_part", None)
     # Warning is deliberately the first item, ahead of broadcast cards and playable streams.
     streams = ([theatrical_notice] if theatrical_notice else []) + broadcast_cards + streams
     if prompt:
