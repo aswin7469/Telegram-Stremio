@@ -68,8 +68,14 @@ run_tunnel() {
     done
 }
 
+# Reads /proc directly: the DevSpace has no pgrep/pkill
 kill_tree() {
-    for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
+    local stat line parent
+    for stat in /proc/[0-9]*/stat; do
+        read -r line 2>/dev/null < "$stat" || continue
+        read -r _ parent _ <<< "${line##*) }"
+        [ "$parent" = "$1" ] && kill_tree "${line%% *}"
+    done
     [ "$1" = "$$" ] || kill "$1" 2>/dev/null
 }
 
@@ -78,8 +84,9 @@ main() {
     mkdir -p "$TOOLS"
     if command -v flock >/dev/null 2>&1; then
         exec 9>"$TOOLS/lock"
-        flock -n 9 || { log "Already running."; exit 1; }
+        flock -n 9 || { log "Already running (PID $(cat "$TOOLS/pid" 2>/dev/null)). Stop it with: kill $(cat "$TOOLS/pid" 2>/dev/null)"; exit 1; }
     fi
+    echo "$$" > "$TOOLS/pid"
     install_uv || { log "Could not install uv. Is python3 available?"; exit 1; }
     read_token
     trap 'kill_tree $$; exit 0' INT TERM

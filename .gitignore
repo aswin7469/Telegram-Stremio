@@ -17,3 +17,6 @@ Backend/helper/.thumb_cache/
 
 # Shulker runner tools (uv, cloudflared)
 .tools/
+
+# logs must survive the auto-update reset
+*.log

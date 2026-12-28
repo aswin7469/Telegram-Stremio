@@ -1002,7 +1002,7 @@ Shulker's free DevSpace is a Linux workspace without Docker. `shulker.sh` instal
    ```bash
    nohup bash shulker.sh > shulker.log 2>&1 &
    ```
-   Follow the log with `tail -f shulker.log`, and stop everything with `pkill -f shulker.sh`.
+   Follow the log with `tail -f shulker.log`, and stop everything with `kill $(cat .tools/pid)`.
 5. Open `https://your-domain/login` and set **Settings → Base URL** to that address.
 
 > ℹ️ The script restarts crashed processes, but it can't start itself if the whole DevSpace restarts.
