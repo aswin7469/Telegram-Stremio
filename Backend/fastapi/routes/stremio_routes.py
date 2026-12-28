@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote, unquote
@@ -49,6 +50,11 @@ templates = Jinja2Templates(directory="Backend/fastapi/templates")
 #----- Addon configuration
 ADDON_NAME = "CaitlinStreamTG"
 ADDON_VERSION = __version__
+ADDON_DESCRIPTION = "Streams movies and series from your Telegram."
+
+
+def _addon_name() -> str:
+    return SettingsManager.current().addon_name or ADDON_NAME
 PAGE_SIZE = 15
 
 async def _broadcast_stream_cards(token: str, token_data: dict) -> list[dict]:
@@ -789,9 +795,14 @@ async def get_manifest(token: str, token_data: dict = Depends(verify_token)):
             pass
 
 
-    addon_name = ADDON_NAME
-    addon_desc = "Streams movies and series from your Telegram."
-    addon_version = ADDON_VERSION
+    addon_name = _addon_name()
+    description = SettingsManager.current().addon_description or ADDON_DESCRIPTION
+    addon_desc = description
+    base_version = ADDON_VERSION
+    #----- A changed name or description bumps the version so Stremio picks it up
+    if (addon_name, description) != (ADDON_NAME, ADDON_DESCRIPTION):
+        base_version += f"-{zlib.crc32(f'{addon_name}|{description}'.encode()) & 0xFFFF:x}"
+    addon_version = base_version
 
     #----- Show expiry info in the addon: token's own expiry first, else the subscription
     try:
@@ -805,12 +816,9 @@ async def get_manifest(token: str, token_data: dict = Depends(verify_token)):
 
         if expiry_obj:
             expiry_str = expiry_obj.strftime("%d %b %Y").lstrip("0")
-            addon_desc = (
-                f"📅 Access active until {expiry_str}.\n"
-                f"Streams movies and series from your Telegram."
-            )
+            addon_desc = f"📅 Access active until {expiry_str}.\n{description}"
             epoch_tag = format(int(expiry_obj.timestamp()) & 0xFFFF, "x")
-            addon_version = f"{ADDON_VERSION}-{epoch_tag}"
+            addon_version = f"{base_version}-{epoch_tag}"
     except Exception:
         pass
 
@@ -2329,7 +2337,7 @@ async def get_streams(
                 def add(suffix, url, proxied=False):
                     name, title = stream_name, stream_title
                     custom = format_stream(
-                        SettingsManager.current(), filename, size_bytes, addon_name=ADDON_NAME, proxied=proxied,
+                        SettingsManager.current(), filename, size_bytes, addon_name=_addon_name(), proxied=proxied,
                         is_split=bool(quality.get("group_key")), meta=fmt_meta,
                     )
                     if custom:

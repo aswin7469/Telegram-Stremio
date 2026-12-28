@@ -2304,7 +2304,7 @@ async def update_settings_api(payload: dict) -> dict:
                 "admin_username", "admin_password", "session_secret", "http_proxy_url",
                 "cf_stream_url", "cf_stream_secret", "cf_stream_mode",
                 "mediaflow_password", "payment_instructions", "payment_qr_url",
-                "announcement_channel", "skip_channel"):
+                "announcement_channel", "skip_channel", "addon_name", "addon_description"):
         if key in payload and isinstance(payload[key], str):
             payload[key] = payload[key].strip()
 

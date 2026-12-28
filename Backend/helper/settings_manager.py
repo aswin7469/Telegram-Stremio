@@ -28,6 +28,8 @@ _DEFAULTS: Dict[str, Any] = {
     "ingestion_resolutions": ["360p", "480p", "720p", "1080p", "1440p", "2160p", "other"],
     "duplicate_protection": False,
     "hide_catalog": False,
+    "addon_name": "",
+    "addon_description": "",
     "auth_channels": [],
     "tmdb_api": "",
     "tvdb_api": "",
@@ -291,6 +293,15 @@ class Settings:
     @property
     def tvdb_api(self) -> str:
         return str(self._d.get("tvdb_api") or "").strip()
+
+    #----- Empty means "use the built-in default"
+    @property
+    def addon_name(self) -> str:
+        return str(self._d.get("addon_name") or "").strip()
+
+    @property
+    def addon_description(self) -> str:
+        return str(self._d.get("addon_description") or "").strip()
 
     @property
     def base_url(self) -> str:
