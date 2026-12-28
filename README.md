@@ -55,7 +55,7 @@
 * [🚀 Deployment](#-deployment)
   * [🐙 Heroku](#-heroku-guide)
   * [🐳 VPS (recommended)](#-vps-guide-recommended)
-  * [🆓 Koyeb / Render / orkestr (free)](#-free-hosting-koyeb-render-orkestr)
+  * [🆓 Koyeb / Render / orkestr / Shulker (free)](#-free-hosting-koyeb-render-orkestr-shulker)
   * [☁️ Cloudflare streaming (optional)](#️-cloudflare-streaming-optional)
   * [🤖 Users' own bots & per-user Cloudflare](#-users-own-bots--per-user-cloudflare)
 * [📺 Watch in Nuvio / Stremio](#-watch-in-nuvio--stremio)
@@ -845,7 +845,7 @@ while at least one helper bot is set. See [Users' own bots](#-users-own-bots--pe
 
 > 📘 Prefer a guided walkthrough with screenshots? Follow the **[step-by-step setup guide](https://weebzone.github.io/Telegram-Stremio/setup.html)**.
 
-This guide helps you deploy on **Heroku**, a **VPS with Docker**, or a free host: **Koyeb**, **Render** or **orkestr**.
+This guide helps you deploy on **Heroku**, a **VPS with Docker**, or a free host: **Koyeb**, **Render**, **orkestr** or **Shulker**.
 
 ## ✅ Prerequisites
 
@@ -933,10 +933,10 @@ sudo apt install caddy
 
 ✅ Your server is now live at ➡️ `https://your-domain.com`
 
-## 🆓 Free hosting (Koyeb, Render, orkestr)
+## 🆓 Free hosting (Koyeb, Render, orkestr, Shulker)
 
-No VPS needed. All three build this repo's `Dockerfile` for you. You fill in the same values as
-`config.env`:
+No VPS needed. Koyeb, Render and orkestr build this repo's `Dockerfile` for you; Shulker runs it
+with [`shulker.sh`](shulker.sh). You fill in the same values as `config.env`:
 
 | Variable | Value |
 |---|---|
@@ -981,6 +981,34 @@ orkestr (EU-hosted, free Starter plan) has no one-click button yet, so connect t
 4. Deploy, copy the project's public URL, open `<url>/login` and set **Settings → Base URL** to it.
 
 > ℹ️ orkestr's free plan also sleeps when idle and includes 100 GB of bandwidth a month.
+
+### Shulker
+
+Shulker's free DevSpace is a Linux workspace without Docker. `shulker.sh` installs `uv` and
+`cloudflared`, starts the app and the tunnel, and restarts either one if it stops.
+
+1. Create a DevSpace at [shulker.in](https://shulker.in/panel/dashboard/) and get the code:
+   ```bash
+   git clone -b caitlin https://github.com/aswin7469/Telegram-Stremio
+   cd Telegram-Stremio
+   cp sample_config.env config.env
+   ```
+2. In [Cloudflare Zero Trust](https://one.dash.cloudflare.com), create a **Cloudflared** tunnel and
+   copy its token (the long `eyJ…` string). Add a **Published application** route for your domain
+   with the service `http://localhost:8000`.
+3. Fill in `config.env`, including the variables above and `CF_TUNNEL_TOKEN` (an environment
+   variable of the same name also works and takes priority).
+4. Start it in the background:
+   ```bash
+   nohup bash shulker.sh > shulker.log 2>&1 &
+   ```
+   Follow the log with `tail -f shulker.log`, and stop everything with `pkill -f shulker.sh`.
+5. Open `https://your-domain/login` and set **Settings → Base URL** to that address.
+
+> ℹ️ The script restarts crashed processes, but it can't start itself if the whole DevSpace restarts.
+> Set `bash shulker.sh` as the start command if your panel has one, otherwise run step 4 again.
+> Updates from `UPSTREAM_REPO` replace the code, so point it to a repo that includes `shulker.sh`.
+> Cloudflare limits heavy video traffic on free plans.
 
 ## ☁️ Cloudflare streaming (optional)
 

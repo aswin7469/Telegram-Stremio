@@ -14,3 +14,6 @@ config.env
 
 # thumbnail disk cache (THUMB_CACHE_DIR default)
 Backend/helper/.thumb_cache/
+
+# Shulker runner tools (uv, cloudflared)
+.tools/
