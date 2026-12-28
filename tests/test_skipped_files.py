@@ -230,11 +230,13 @@ def test_skip_channel_replies_with_reason_and_keeps_caption(monkeypatch, mdb):
     chat_id, text, kwargs = client.sent[0]
     assert chat_id == int(f"-100{SKIP}")
     assert kwargs["reply_to_message_id"] == 500
-    assert kwargs["parse_mode"] == ParseMode.DISABLED and kwargs["disable_web_page_preview"] is True
+    assert kwargs["parse_mode"] == ParseMode.HTML and kwargs["disable_web_page_preview"] is True
     assert text == (
-        'Skipped: No match found — movie "Fighter" (2024)\n'
-        "Source: Movies · message 11\n"
-        "File: Fighter.2024.1080p.WEB-DL.mkv"
+        "🚫 <b>File skipped</b>\n\n"
+        "<b>Reason:</b> No match found\n"
+        "movie &quot;Fighter&quot; (2024)\n\n"
+        "📥 <b>Skipped file</b>\n<code>Fighter.2024.1080p.WEB-DL.mkv</code>\n\n"
+        "📍 Movies · message <code>11</code>"
     )
     [doc] = _entries(mdb)
     assert doc["copy_link"] == f"https://t.me/c/{SKIP}/500"
@@ -504,7 +506,6 @@ def ingest(monkeypatch, mdb):
     monkeypatch.setattr(receiver, "db", mdb)
     monkeypatch.setattr(receiver, "apply_video_thumb_to_metadata", noop)
     monkeypatch.setattr(receiver, "stamp_caption_with_id", noop)
-    monkeypatch.setattr(receiver, "auto_fulfill", noop)
     monkeypatch.setattr(receiver, "start_single_media_catalog_sync", lambda *a, **k: None)
     monkeypatch.setattr(receiver, "announce_new_media", lambda *a, **k: None)
     return state

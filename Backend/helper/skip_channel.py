@@ -1,4 +1,5 @@
 from asyncio import sleep as asleep
+from html import escape
 
 from pyrogram import Client
 from pyrogram.enums.parse_mode import ParseMode
@@ -6,7 +7,7 @@ from pyrogram.errors import FloodWait
 from pyrogram.types import Message
 
 from Backend.helper.settings_manager import SettingsManager
-from Backend.helper.skip_reasons import make_reason, reason_text
+from Backend.helper.skip_reasons import make_reason
 from Backend.logger import LOGGER
 
 
@@ -21,15 +22,30 @@ def is_skip_channel(message: Message) -> bool:
     return bool(username) and ref.lstrip("@").lower() == username
 
 
-#----- Plain-text note posted under the copied file: why it was skipped and where it came from
+#----- Details naming the file that was kept: marker -> heading shown above that file name
+_KEPT_MARKERS = ("as existing file: ", "Covered by newer file: ")
+
+
+#----- HTML note posted under the copied file: why it was skipped and where it came from
 def skip_note(message: Message, reason: dict) -> str:
     chat = getattr(message, "chat", None)
     source = getattr(chat, "title", None) or str(getattr(chat, "id", ""))
     media = getattr(message, "video", None) or getattr(message, "document", None)
     name = getattr(media, "file_name", None) or ((getattr(message, "caption", None) or "").strip().splitlines() or [""])[0]
-    lines = [f"Skipped: {reason_text(reason)}", f"Source: {source} · message {message.id}"]
+    detail, kept = str(reason.get("detail") or ""), ""
+    for marker in _KEPT_MARKERS:
+        if marker in detail:
+            detail, kept = detail.split(marker, 1)
+            detail = detail.strip(" :") or "A newer file already covers this one"
+            break
+    lines = ["🚫 <b>File skipped</b>", "", f"<b>Reason:</b> {escape(str(reason.get('label') or ''))}"]
+    if detail:
+        lines.append(escape(detail))
     if name:
-        lines.append(f"File: {name}")
+        lines += ["", "📥 <b>Skipped file</b>", f"<code>{escape(name)}</code>"]
+    if kept:
+        lines += ["", "✅ <b>Already in library</b>", f"<code>{escape(kept)}</code>"]
+    lines += ["", f"📍 {escape(source)} · message <code>{message.id}</code>"]
     return "\n".join(lines)
 
 
@@ -43,7 +59,7 @@ async def _post_reason(client, skip_chat, copied, text: str) -> None:
         await sender.send_message(
             skip_chat, text,
             reply_to_message_id=copied.id,
-            parse_mode=ParseMode.DISABLED,
+            parse_mode=ParseMode.HTML,
             disable_web_page_preview=True,
         )
 

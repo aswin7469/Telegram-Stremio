@@ -12,6 +12,7 @@ import asyncio
 import re
 import time
 from datetime import datetime
+from html import escape
 from typing import Any, Dict, List, Optional
 
 from Backend.helper.bounded import BoundedDict
@@ -172,7 +173,8 @@ def queue_owner_notice(doc: dict, collection_name: str, review: dict) -> None:
     _notified[key] = True
     reason = ((review.get("reasons") or [{}])[0] or {}).get("text") or "uncertain match"
     year = f" ({doc.get('release_year')})" if doc.get("release_year") else ""
-    file_name = next(
+    #----- Prefer the file that raised the flag over whichever one the title lists first
+    file_name = next((str(n).strip() for n in review.get("files") or [] if n), "") or next(
         (str(q.get("name")).strip() for q in (doc.get("telegram") or []) if isinstance(q, dict) and q.get("name")),
         "",
     )
@@ -187,9 +189,10 @@ def queue_owner_notice(doc: dict, collection_name: str, review: dict) -> None:
                     break
             if file_name:
                 break
-    line = f"- {doc.get('title') or 'Unknown'}{year}: {reason}"
+    icon = "📺" if collection_name == "tv" else "🎬"
+    line = f"{icon} <b>{escape(str(doc.get('title') or 'Unknown'))}</b>{year}\n❓ <b>Why:</b> {escape(str(reason))}"
     if file_name:
-        line += f"\\n  File name: {file_name}"
+        line += f"\n📄 <b>File:</b> <code>{escape(file_name)}</code>"
     _pending.append(line)
     if _notify_task is None or _notify_task.done():
         try:
@@ -198,15 +201,29 @@ def queue_owner_notice(doc: dict, collection_name: str, review: dict) -> None:
             _pending.clear()
 
 
+def review_notice_text(entries: List[str]) -> str:
+    #----- Whole entries only, so the HTML stays valid under Telegram's 4096 limit
+    shown, size = [], 0
+    for entry in entries[:_NOTIFY_MAX_TITLES]:
+        size += len(entry) + 2
+        if shown and size > 3500:
+            break
+        shown.append(entry)
+    count = len(entries)
+    parts = [f"⚠️ <b>{count} title{'' if count == 1 else 's'} to review</b>\nThe match may be wrong.", *shown]
+    if count > len(shown):
+        parts.append(f"➕ <i>{count - len(shown)} more in the dashboard</i>")
+    parts.append("<i>Still visible in Stremio. Confirm or fix the match in the dashboard.</i>")
+    return "\n\n".join(parts)
+
+
 async def _flush_notices() -> None:
     await asyncio.sleep(_NOTIFY_DELAY)
-    lines, more = _pending[:_NOTIFY_MAX_TITLES], max(0, len(_pending) - _NOTIFY_MAX_TITLES)
+    queued = list(_pending)
     _pending.clear()
-    if not lines:
+    if not queued:
         return
-    text = "⚠️ New titles need additional metadata review:\\n" + "\\n".join(lines)
-    if more:
-        text += f"\\n...and {more} more"
+    text = review_notice_text(queued)
     try:
         from pyrogram.enums import ParseMode
         from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -223,7 +240,7 @@ async def _flush_notices() -> None:
             InlineKeyboardButton("Open Media Dashboard", url=f"{base_url}/media/manage?review=1")
         ]]) if base_url else None
         await bot.send_message(
-            int(Telegram.OWNER_ID), text, parse_mode=ParseMode.DISABLED,
+            int(Telegram.OWNER_ID), text, parse_mode=ParseMode.HTML,
             reply_markup=keyboard, disable_web_page_preview=True,
         )
     except Exception as e:
