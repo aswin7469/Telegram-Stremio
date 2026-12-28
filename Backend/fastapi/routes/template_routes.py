@@ -5,6 +5,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from Backend.helper.match_review import media_files, review_files
 from Backend import StartTime, __version__, db
 from Backend.config import Telegram
 from Backend.fastapi.security.credentials import (
@@ -205,6 +206,8 @@ async def edit_media_page(request: Request, tmdb_id: int, db_index: int, media_t
         "db_index": db_index,
         "media_type": media_type,
         "media_details": media_details,
+        "media_files": media_files(media_details),
+        "review_files": review_files(media_details),
         "api_token": api_tokens[0].get("token") if api_tokens else None,
     })
     return templates.TemplateResponse("media_edit.html", ctx)

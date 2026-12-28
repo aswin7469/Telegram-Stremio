@@ -18,6 +18,7 @@ from Backend.fastapi.routes.api_routes import (
     assign_plan_api,
     cancel_language_fix_api,
     cancel_wrong_match_scan_api,
+    clear_file_review_api,
     clear_media_review_api,
     language_fix_status_api,
     start_language_fix_api,
@@ -642,7 +643,13 @@ async def tag_media(tmdb_id: int, db_index: int, media_type: str, _: bool = Depe
 
 #----- "Match is correct" on a title flagged for review
 @app.post("/api/media/review/clear")
-async def clear_media_review(tmdb_id: int, db_index: int, media_type: str, _: bool = Depends(require_auth)):
+async def clear_media_review(request: Request, tmdb_id: int, db_index: int, media_type: str, _: bool = Depends(require_auth)):
+    try:
+        file_ids = (await request.json()).get("file_ids") or []
+    except Exception:
+        file_ids = []
+    if file_ids:
+        return await clear_file_review_api(tmdb_id, db_index, media_type, file_ids)
     return await clear_media_review_api(tmdb_id, db_index, media_type)
 
 

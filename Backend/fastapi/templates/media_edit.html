@@ -308,11 +308,22 @@
                 <ul class="mt-2 space-y-1 text-sm">
                     {% for r in review.reasons or [] %}<li>• {{ r.text }}</li>{% endfor %}
                 </ul>
+                {% if review_files %}
+                <div class="mt-3 space-y-1">
+                    <p class="text-xs font-semibold">Actions apply only to the ticked file{{ '' if review_files|length == 1 else 's' }}:</p>
+                    {% for f in review_files %}
+                    <label class="flex items-start gap-2 text-sm break-all">
+                        <input type="checkbox" class="review-file mt-1" value="{{ f.id }}" checked>
+                        <span>{% if f.label %}<span class="pill">{{ f.label }}</span> {% endif %}{{ f.name }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                {% endif %}
                 <p class="muted text-xs mt-2">It stays visible in Stremio. Pick the right title below, search for another one, or confirm this match.</p>
             </div>
             <div class="flex flex-wrap gap-2 shrink-0">
                 <button type="button" class="btn-ui btn-success" onclick="markMatchCorrect()"><i class="fa-solid fa-check"></i> Match is correct</button>
-                <button type="button" class="btn-ui btn-ghost" onclick="switchEditTab('rescan')"><i class="fa-solid fa-magnifying-glass"></i> Search another</button>
+                <button type="button" class="btn-ui btn-ghost" onclick="searchForReviewFiles()"><i class="fa-solid fa-magnifying-glass"></i> Search another</button>
             </div>
         </div>
         {% if review.candidates %}
@@ -390,6 +401,21 @@
                 <i class="fa-solid fa-magnifying-glass"></i> Search Matches
             </button>
         </div>
+
+        {% if media_files and media_files|length > 1 %}
+        <details id="rescan-files" class="mt-3 rounded-3xl border border-hairline bg-surface p-4">
+            <summary class="cursor-pointer text-sm font-semibold text-text">Choose files to re-match <span id="rescan-file-count" class="muted">(all files)</span></summary>
+            <p class="muted text-xs mt-2">Tick files to move only those to the new title. Leave all unticked to re-match the whole title.</p>
+            <div class="mt-3 space-y-2 max-h-72 overflow-y-auto">
+                {% for f in media_files %}
+                <label class="flex items-start gap-2 text-sm break-all">
+                    <input type="checkbox" class="rescan-file mt-1" value="{{ f.id }}" onchange="updateRescanFileCount()">
+                    <span>{% if f.label %}<span class="pill">{{ f.label }}</span> {% endif %}{{ f.name }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </details>
+        {% endif %}
 
         <div id="rescan-state" class="muted text-sm mt-4 hidden"></div>
 
@@ -994,7 +1020,28 @@
         }
     }
 
+    const checkedValues = selector => [...document.querySelectorAll(selector + ':checked')].map(el => el.value);
+    const hasReviewFiles = () => !!document.querySelector('.review-file');
+    const fileScope = ids => ids.length ? `Only the ${ids.length} selected file(s) will move.` : 'Existing Telegram files will stay safe.';
+
+    function updateRescanFileCount() {
+        const n = checkedValues('.rescan-file').length;
+        const el = document.getElementById('rescan-file-count');
+        if (el) el.textContent = n ? `(${n} selected)` : '(all files)';
+    }
+
+    function searchForReviewFiles() {
+        const ids = new Set(checkedValues('.review-file'));
+        if (hasReviewFiles() && !ids.size) { showErrorMessage('Tick at least one file first.'); return; }
+        document.querySelectorAll('.rescan-file').forEach(el => { el.checked = ids.has(el.value); });
+        updateRescanFileCount();
+        const picker = document.getElementById('rescan-files');
+        if (picker && ids.size) picker.open = true;
+        switchEditTab('rescan');
+    }
+
     async function applyRescanSelection() {
+        const fileIds = checkedValues('.rescan-file');
         if (!selectedRescanMatch) {
             showErrorMessage('Please select a match first.');
             return;
@@ -1005,7 +1052,7 @@
             return;
         }
 
-        if (!confirm(`Replace current metadata with "${selectedRescanMatch.title}"?\n\nExisting Telegram files will stay safe.`)) {
+        if (!confirm(`Re-match to "${selectedRescanMatch.title}"?\n\n${fileScope(fileIds)}`)) {
             return;
         }
 
@@ -1013,7 +1060,7 @@
             const response = await fetch(`/api/media/rescan/apply?tmdb_id=${tmdbId}&db_index=${dbIndex}&media_type=${mediaType}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ selected_id: String(selectedId) })
+                body: JSON.stringify({ selected_id: String(selectedId), file_ids: fileIds })
             });
 
             const data = await response.json().catch(() => ({}));
@@ -1041,13 +1088,15 @@
     async function useReviewCandidate(btn) {
         const selectedId = btn.dataset.selectedId;
         if (!selectedId) return;
-        if (!confirm(`Use "${btn.dataset.title || selectedId}" for this title?\n\nExisting Telegram files will stay safe.`)) return;
+        const fileIds = checkedValues('.review-file');
+        if (hasReviewFiles() && !fileIds.length) { showErrorMessage('Tick at least one file first.'); return; }
+        if (!confirm(`Use "${btn.dataset.title || selectedId}"?\n\n${fileScope(fileIds)}`)) return;
         btn.disabled = true;
         try {
             const response = await fetch(`/api/media/rescan/apply?tmdb_id=${tmdbId}&db_index=${dbIndex}&media_type=${mediaType}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ selected_id: String(selectedId) })
+                body: JSON.stringify({ selected_id: String(selectedId), file_ids: fileIds })
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {
@@ -1069,15 +1118,23 @@
     }
 
     async function markMatchCorrect() {
+        const fileIds = checkedValues('.review-file');
+        if (hasReviewFiles() && !fileIds.length) { showErrorMessage('Tick at least one file first.'); return; }
         try {
-            const response = await fetch(`/api/media/review/clear?tmdb_id=${tmdbId}&db_index=${dbIndex}&media_type=${mediaType}`, { method: 'POST' });
+            const response = await fetch(`/api/media/review/clear?tmdb_id=${tmdbId}&db_index=${dbIndex}&media_type=${mediaType}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ file_ids: fileIds })
+            });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {
                 showErrorMessage(data.detail || 'Could not update the review flag.');
                 return;
             }
             showSuccessMessage(data.message || 'Marked as a correct match.');
-            document.getElementById('review-box')?.remove();
+            const left = document.querySelectorAll('.review-file:not(:checked)').length;
+            document.querySelectorAll('.review-file:checked').forEach(el => el.closest('label').remove());
+            if (!left) document.getElementById('review-box')?.remove();
         } catch (error) {
             showErrorMessage('Could not update the review flag.');
         }

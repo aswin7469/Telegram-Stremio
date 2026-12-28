@@ -65,7 +65,9 @@ from Backend.helper.metadata.episode_refresh import refresh_episode_metadata
 from Backend.helper.passwords import hash_password, verify_password
 from Backend.helper.pyro import get_readable_file_size, get_readable_time
 from Backend.helper.scan_manager import dbcheck_manager, duplicate_manager, low_quality_manager, scan_manager
-from Backend.helper.match_review import language_fix_job, mark_manual, mark_review_ok, wrong_match_scan
+from Backend.helper.match_review import (
+    clear_review_files, language_fix_job, mark_manual, mark_review_ok, media_files, wrong_match_scan,
+)
 from Backend.helper.session_auth import (
     disconnect_session,
     get_session_status,
@@ -1112,6 +1114,14 @@ async def apply_media_rescan_api(request: Request, tmdb_id: str | int, db_index:
                 doc, doc.get("imdb_id"), metadata.get("tmdb_id"), keep_existing=keep_existing,
             )
 
+    #----- Only some files ticked: move just those, the title and its other files stay as they are
+    all_files = media_files(current_doc)
+    file_ids = {str(i) for i in body.get("file_ids") or []} & {f["id"] for f in all_files}
+    if body.get("file_ids") and not file_ids:
+        raise HTTPException(status_code=404, detail="Selected files were not found. Reload the page.")
+    if file_ids and len(file_ids) < len(all_files):
+        return await _move_selected_files(media_type, tmdb_id, db_index, current_doc, file_ids, metadata)
+
     updated_doc = await db.replace_media_metadata(
         media_type=media_type,
         tmdb_id=tmdb_id,
@@ -1146,6 +1156,52 @@ async def apply_media_rescan_api(request: Request, tmdb_id: str | int, db_index:
         "media_type": media_type,
         "data": updated_doc,
 }
+
+
+async def _move_selected_files(media_type, tmdb_id, db_index, current_doc, file_ids, metadata) -> dict:
+    names = {f["name"] for f in media_files(current_doc) if f["id"] in file_ids}
+
+    async def episode_refresher(doc: dict) -> list:
+        return await refresh_episode_metadata(
+            doc, doc.get("imdb_id"), metadata.get("tmdb_id"), keep_existing=True)
+
+    try:
+        moved = await db.move_files_to_title(
+            media_type, tmdb_id, db_index, file_ids, metadata,
+            episode_refresher=episode_refresher if media_type == "tv" else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not moved:
+        raise HTTPException(status_code=500, detail="Failed to move the selected files.")
+    target, target_index, moved_doc, is_new = moved
+    await clear_review_files(db, media_type, tmdb_id, db_index, names)
+    if is_new:
+        await mark_manual(db, media_type, target.get("tmdb_id"), target_index)
+    from Backend.helper.requests_manager import fulfill_existing
+    asyncio.create_task(fulfill_existing(media_type, moved_doc))
+    asyncio.create_task(retag_media(_scan_client(), media_type, moved_doc))
+    start_single_media_catalog_sync(db, tmdb_id=target.get("tmdb_id"), media_type=media_type)
+    return {
+        "success": True,
+        "message": f"Moved {len(file_ids)} file(s) to {target.get('title')}.",
+        "redirect_tmdb_id": target.get("tmdb_id"),
+        "db_index": target_index,
+        "media_type": media_type,
+    }
+
+
+#----- "Match is correct" for particular files only
+async def clear_file_review_api(tmdb_id: int, db_index: int, media_type: str, file_ids: list) -> dict:
+    doc = await db.get_document(media_type, _require_tmdb_id(tmdb_id), db_index)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Media not found.")
+    files = media_files(doc)
+    names = {f["name"] for f in files if f["id"] in set(file_ids)}
+    if len(names) >= len(files):
+        return await clear_media_review_api(tmdb_id, db_index, media_type)
+    await clear_review_files(db, media_type, tmdb_id, db_index, names)
+    start_single_media_catalog_sync(db, tmdb_id=tmdb_id, media_type=media_type)
+    return {"status": "success", "message": "Marked the selected files as correct."}
 
 
 #----- "Match is correct": clear the review flag and never flag this title again

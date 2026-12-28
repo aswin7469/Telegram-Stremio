@@ -53,7 +53,44 @@ def _clean_review(review: dict, source: str) -> dict:
             "tmdb_id": c.get("tmdb_id") if isinstance(c.get("tmdb_id"), int) else None,
             "imdb_id": str(c.get("imdb_id") or "")[:20] or None,
         })
-    return {"reasons": reasons, "candidates": candidates, "at": datetime.utcnow(), "source": source}
+    files = [str(n)[:300] for n in (review.get("files") or [])[:25] if n]
+    return {"reasons": reasons, "candidates": candidates, "files": files,
+            "at": datetime.utcnow(), "source": source}
+
+
+#----- Every file of a title as {id, name, label}
+def media_files(doc: Optional[dict]) -> List[Dict[str, str]]:
+    doc = doc or {}
+    out = [{"id": q.get("id"), "name": q.get("name") or "Unnamed file", "label": q.get("quality") or ""}
+           for q in doc.get("telegram") or []]
+    for season in doc.get("seasons") or []:
+        for ep in season.get("episodes") or []:
+            label = f"S{int(season.get('season_number') or 0):02d}E{int(ep.get('episode_number') or 0):02d}"
+            out += [{"id": q.get("id"), "name": q.get("name") or "Unnamed file",
+                     "label": f"{label} {q.get('quality') or ''}".strip()} for q in ep.get("telegram") or []]
+    return [f for f in out if f["id"]]
+
+
+#----- The files a title's review flag is about (a single-file title needs no record)
+def review_files(doc: Optional[dict]) -> List[Dict[str, str]]:
+    files = media_files(doc)
+    names = set(((doc or {}).get(REVIEW_FIELD) or {}).get("files") or [])
+    return [f for f in files if f["name"] in names] or (files if len(files) == 1 else [])
+
+
+#----- Drop these files from the review flag; the flag goes when none are left
+async def clear_review_files(db, media_type: str, tmdb_id: int, db_index: int, names: set) -> None:
+    col = db.dbs[f"storage_{int(db_index)}"]["tv" if media_type == "tv" else "movie"]
+    doc = await col.find_one({"tmdb_id": int(tmdb_id)}, {REVIEW_FIELD: 1})
+    review = (doc or {}).get(REVIEW_FIELD)
+    if not review:
+        return
+    left = [n for n in review.get("files") or [] if n not in names]
+    if left:
+        await col.update_one({"_id": doc["_id"]}, {"$set": {f"{REVIEW_FIELD}.files": left}})
+    else:
+        #----- Not review_ok: a later doubtful upload can still flag this title
+        await col.update_one({"_id": doc["_id"]}, {"$unset": {REVIEW_FIELD: ""}})
 
 
 def _storage_collections(db, collection_name: str):
@@ -73,9 +110,16 @@ async def flag_after_insert(db, metadata_info: dict, media_id) -> bool:
         doc = await col.find_one({"_id": media_id}, projection)
         if not doc:
             continue
-        if is_manually_settled(doc) or doc.get(REVIEW_FIELD):
+        if is_manually_settled(doc):
             return False
-        await col.update_one({"_id": media_id}, {"$set": {REVIEW_FIELD: _clean_review(review, "ingest")}})
+        file_name = str(metadata_info.get("file_name") or "")[:300]
+        if doc.get(REVIEW_FIELD):
+            #----- Already flagged: remember this file too
+            if file_name and len(doc[REVIEW_FIELD].get("files") or []) < 25:
+                await col.update_one({"_id": media_id}, {"$addToSet": {f"{REVIEW_FIELD}.files": file_name}})
+            return False
+        await col.update_one({"_id": media_id}, {"$set": {REVIEW_FIELD: _clean_review(
+            {**review, "files": [file_name]}, "ingest")}})
         LOGGER.info(f"[REVIEW] flagged '{doc.get('title')}' ({collection_name} {doc.get('tmdb_id')}) for review")
         queue_owner_notice(doc, collection_name, review)
         return True

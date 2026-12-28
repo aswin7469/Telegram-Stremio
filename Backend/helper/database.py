@@ -1488,7 +1488,7 @@ class Database:
         if media_id and metadata_info.get("match_review"):
             try:
                 from Backend.helper.match_review import flag_after_insert
-                await flag_after_insert(self, metadata_info, media_id)
+                await flag_after_insert(self, {**metadata_info, "file_name": name}, media_id)
             except Exception as e:
                 LOGGER.warning(f"insert_media: could not store review flag for msg {msg_id}: {e}")
         return media_id
@@ -3179,6 +3179,99 @@ class Database:
         if new_tmdb in (None, ""):
             return bool(new_imdb)
         return str(new_tmdb).strip() != str(current_doc.get("tmdb_id")).strip()
+
+    #----- Re-match only some files: move them to the chosen title, leave the rest where they are
+    @_invalidates_webdav
+    async def move_files_to_title(
+        self, media_type: str, tmdb_id: int, db_index: int, file_ids: set, metadata: Dict[str, Any],
+        episode_refresher: Optional[Callable[[dict], Awaitable[List[dict]]]] = None,
+    ) -> Optional[tuple]:
+        """Returns (target_doc, target_db_index, moved_files_doc, is_new_title) or None."""
+        name = self._collection_for(media_type)
+        collection = self.dbs[f"storage_{db_index}"][name]
+        source = await collection.find_one({"tmdb_id": int(tmdb_id)})
+        if not source or not metadata.get("tmdb_id"):
+            return None
+        if not self._metadata_identity_changed(source, metadata):
+            raise ValueError("The selected files already belong to this title.")
+
+        def _split(files: list) -> tuple:
+            return ([q for q in files or [] if q.get("id") in file_ids],
+                    [q for q in files or [] if q.get("id") not in file_ids])
+
+        if name == "movie":
+            key, moved = "telegram", _split(source.get("telegram"))[0]
+        else:
+            key, moved = "seasons", []
+            for season in source.get("seasons") or []:
+                episodes = [{**ep, "telegram": _split(ep.get("telegram"))[0]} for ep in season.get("episodes") or []]
+                episodes = [ep for ep in episodes if ep["telegram"]]
+                if episodes:
+                    moved.append({**season, "episodes": episodes})
+        if not moved:
+            return None
+
+        ids = [{"tmdb_id": int(metadata["tmdb_id"])}]
+        if metadata.get("imdb_id"):
+            ids.append({"imdb_id": metadata["imdb_id"]})
+        target, target_index, target_collection = None, db_index, collection
+        for index in [db_index] + [i for i in range(1, self.current_db_index + 1) if i != db_index]:
+            if f"storage_{index}" not in self.dbs:
+                continue
+            other = self.dbs[f"storage_{index}"][name]
+            target = await other.find_one({"$or": ids})
+            if target:
+                target_index, target_collection = index, other
+                break
+
+        is_new = target is None
+        if is_new:
+            fields = ("imdb_id", "title", "title_english", "original_title", "release_year",
+                      "release_year_end", "rating", "description", "poster", "backdrop", "logo",
+                      "genres", "cast", "runtime", "original_language", "origin_country")
+            target = {f: metadata.get(f, _EMPTY_METADATA.get(f)) for f in fields}
+            target.update({"tmdb_id": int(metadata["tmdb_id"]), "media_type": name, "db_index": db_index,
+                           "is_anime": bool(metadata.get("is_anime", source.get("is_anime"))), key: moved})
+        elif name == "movie":
+            target[key] = self._merge_telegram_lists(target.get(key, []), moved)
+        else:
+            target[key] = self._merge_season_lists(target.get(key, []), moved)
+        target["updated_on"] = datetime.utcnow()
+        if name == "tv" and episode_refresher:
+            target["seasons"] = await episode_refresher(target)
+
+        #----- Target first, so a failure can never lose a file
+        if is_new:
+            await target_collection.insert_one(target)
+        else:
+            await target_collection.replace_one({"_id": target["_id"]}, target)
+
+        def _ids(doc: dict) -> set:
+            if name == "movie":
+                return {q.get("id") for q in doc.get("telegram") or []}
+            return {q.get("id") for s in doc.get("seasons") or []
+                    for ep in s.get("episodes") or [] for q in ep.get("telegram") or []}
+
+        #----- Only drop what really arrived (a clashing split group stays on the source)
+        arrived = file_ids & _ids(target)
+        if name == "movie":
+            source["telegram"] = [q for q in source.get("telegram") or [] if q.get("id") not in arrived]
+        else:
+            for season in source.get("seasons") or []:
+                for ep in season.get("episodes") or []:
+                    ep["telegram"] = [q for q in ep.get("telegram") or [] if q.get("id") not in arrived]
+                season["episodes"] = [ep for ep in season.get("episodes") or [] if ep["telegram"]]
+            source["seasons"] = [s for s in source.get("seasons") or [] if s["episodes"]]
+        if source.get(key):
+            source["updated_on"] = datetime.utcnow()
+            await collection.replace_one({"_id": source["_id"]}, source)
+        else:
+            await collection.delete_one({"_id": source["_id"]})
+            await self.purge_media_from_catalogs(source.get("tmdb_id"), name)
+
+        moved_doc = {**target, key: moved}
+        return (convert_objectid_to_str(target), target_index,
+                convert_objectid_to_str(moved_doc), is_new)
 
     @_invalidates_webdav
     async def replace_media_metadata(
