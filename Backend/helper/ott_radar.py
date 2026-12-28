@@ -502,6 +502,7 @@ async def refresh_ott_cache(upcoming: Optional[bool] = None) -> dict:
                 {"$set": {"entries": entries, "updated_at": datetime.utcnow()}},
                 upsert=True,
             )
+            await _remember_dates(entries)
             out[kind] = len(entries)
         _HYDRATED.clear()
     if out:
@@ -519,6 +520,74 @@ async def refresh_ott_cache(upcoming: Optional[bool] = None) -> dict:
         except Exception:
             pass
     return out
+
+
+#----- Release dates seen by the sync, kept after a title leaves the week/upcoming lists
+_DATES: tuple[float, dict] = (0.0, {})
+_DATES_TTL = 300
+
+
+def _date_key(media_type, tmdb_id, season=None, episode=None) -> str:
+    if media_type in ("tv", "series"):
+        return f"tv:{int(tmdb_id)}:{int(season)}:{int(episode)}"
+    return f"movie:{int(tmdb_id)}"
+
+
+def _entry_dates(entries: list) -> dict:
+    out = {}
+    for e in entries or []:
+        try:
+            out[_date_key(e.get("media_type"), e["tmdb_id"], e.get("season_number"),
+                          e.get("episode_number"))] = str(e["date"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+async def _remember_dates(entries: list) -> None:
+    global _DATES
+    dates = _entry_dates(entries)
+    if not dates:
+        return
+    try:
+        await (await _cache_collection()).update_one(
+            {"_id": "dates"}, {"$set": {f"d.{k}": v for k, v in dates.items()}}, upsert=True)
+        _DATES = (0.0, {})
+    except Exception as exc:
+        LOGGER.warning(f"[OTT Radar] Could not store release dates: {exc}")
+
+
+async def stored_dates() -> dict:
+    """{key: date} from the DB only; never calls TMDB or Trakt."""
+    global _DATES
+    if _DATES[0] and time.monotonic() - _DATES[0] < _DATES_TTL:
+        return _DATES[1]
+    dates: dict = {}
+    try:
+        coll = await _cache_collection()
+        dates.update((await coll.find_one({"_id": "dates"}) or {}).get("d") or {})
+        for kind in _KINDS.values():
+            dates.update(_entry_dates((await coll.find_one({"_id": kind}) or {}).get("entries")))
+    except Exception as exc:
+        LOGGER.debug(f"[OTT Radar] Could not read stored dates: {exc}")
+        return _DATES[1]
+    _DATES = (time.monotonic(), dates)
+    return dates
+
+
+async def stored_release_date(media_type: str, tmdb_id, season=None, episode=None) -> Optional[str]:
+    try:
+        key = _date_key(media_type, tmdb_id, season, episode)
+    except (TypeError, ValueError):
+        return None
+    return (await stored_dates()).get(key)
+
+
+async def stored_episode_dates(tmdb_id) -> dict:
+    """{(season, episode): date} for one series."""
+    prefix = f"tv:{tmdb_id}:"
+    return {tuple(int(x) for x in k[len(prefix):].split(":")): v
+            for k, v in (await stored_dates()).items() if k.startswith(prefix)}
 
 
 async def _hydrate_entries(entries: list[dict]) -> list[dict]:

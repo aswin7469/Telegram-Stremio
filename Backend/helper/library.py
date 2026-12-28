@@ -1152,6 +1152,16 @@ async def get_library_item_details(key: str) -> Optional[dict]:
             LOGGER.debug("[Library] coverage skipped for %s: %s", key, exc)
         # Series stream info lives on each episode row, not on the title hero,
         # so no title-wide summary is built (it re-parsed every file name).
+        #----- Episode OTT dates from the stored sync (no TMDB calls)
+        try:
+            from Backend.helper.ott_radar import stored_episode_dates
+            ott_dates = await stored_episode_dates(tmdb_id)
+            for sd in seasons_data:
+                for e in sd["episodes"]:
+                    if ott_dates.get((sd["n"], e["n"])):
+                        e["ott_date"] = ott_dates[(sd["n"], e["n"])]
+        except Exception as exc:
+            LOGGER.debug("[Library] episode OTT dates skipped for %s: %s", key, exc)
         result["seasons"] = seasons_data
 
     # Ongoing flag, next episode air date, upcoming OTT release (shown above stream info).

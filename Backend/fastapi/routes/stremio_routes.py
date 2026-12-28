@@ -2397,13 +2397,21 @@ async def get_streams(
             if movie_files and len(theatrical_files) == len(movie_files):
                 ott_date = None
                 ott_released = False
-                if tmdb_id:
+                movie_tmdb_id = tmdb_id or media_details.get("tmdb_id")
+                if movie_tmdb_id:
                     try:
-                        from Backend.helper.ott_radar import title_status, _short_date
-                        status = await title_status("movie", int(tmdb_id))
-                        if status.get("date"):
-                            ott_date = _short_date(status["date"])
-                        ott_released = status.get("state") in ("streaming", "released")
+                        from Backend.helper.ott_radar import (
+                            title_status, _short_date, stored_release_date, today_ist)
+                        stored = await stored_release_date("movie", movie_tmdb_id)
+                        if stored:
+                            ott_date = _short_date(stored)
+                            ott_released = stored <= today_ist().isoformat()
+                        else:
+                            #----- Older than anything the sync has seen: look it up (cached)
+                            status = await title_status("movie", int(movie_tmdb_id))
+                            if status.get("date"):
+                                ott_date = _short_date(status["date"])
+                            ott_released = status.get("state") in ("streaming", "released")
                     except Exception as exc:
                         LOGGER.debug("Theatrical-only OTT date lookup skipped: %s", exc)
                 date_line = f"\nIndia OTT release: {ott_date}" if ott_date else ""
@@ -2425,6 +2433,24 @@ async def get_streams(
     if is_combined:
         #----- Combined packs stay grouped by episode range (stable sort keeps the order above)
         streams.sort(key=lambda s: (s.get("name_key", ""), s.get("episode_start", 0)))
+    #----- Episode OTT date, read from the stored OTT sync only
+    episode_notice = None
+    if media_details and media_details.get("tmdb_id") and season_num is not None and episode_num is not None and not is_combined:
+        try:
+            from Backend.helper.ott_radar import stored_release_date, _short_date
+            value = await stored_release_date(
+                "tv", media_details["tmdb_id"], media_details.get("season_number", season_num),
+                media_details.get("episode_number", episode_num))
+            if value:
+                line = f"📅 OTT release: {_short_date(value)}"
+                for s in streams:
+                    s["title"] = f"{s.get('title') or ''}\n{line}"
+                if not streams:
+                    episode_notice = {"name": "📅 OTT release", "title": line, "description": line,
+                                      "behaviorHints": {"notWebReady": True}}
+        except Exception as exc:
+            LOGGER.debug("Episode OTT date lookup skipped: %s", exc)
+
     name_count: dict = {}
     for s in streams:
         name_count[s["name"]] = name_count.get(s["name"], 0) + 1
@@ -2444,7 +2470,7 @@ async def get_streams(
         s.pop("file_name", None)
         s.pop("is_part", None)
     # Warning is deliberately the first item, ahead of broadcast cards and playable streams.
-    streams = ([theatrical_notice] if theatrical_notice else []) + broadcast_cards + streams
+    streams = ([theatrical_notice] if theatrical_notice else []) + broadcast_cards + ([episode_notice] if episode_notice else []) + streams
     if prompt:
         streams.append(prompt)
     return {"streams": streams}

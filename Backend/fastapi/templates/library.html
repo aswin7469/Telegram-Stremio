@@ -1825,7 +1825,7 @@ function switchSeason(seasonNum) {
       <div class="ep-info">
         <div class="ep-head">
           <span class="ep-title">E${ep.n}: ${esc(ep.title)}${epRt ? `<span class="ep-runtime">· ${esc(epRt)}</span>` : ''}</span>
-          <span class="ep-date">${formatDate(ep.released)}</span>
+          <span class="ep-date">${ep.ott_date ? `OTT: ${esc(formatDate(ep.ott_date))}` : formatDate(ep.released)}</span>
         </div>
         ${un ? `<div class="ep-unrow"><span class="ep-unavail">Unavailable</span>${reqUrl ? `<a class="req-mini" href="${esc(reqUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()"><i class="fa-solid fa-paper-plane"></i> Request</a>` : ''}</div>` : (ep.via_combined ? '<span class="ep-pack sm"><i class="fa-solid fa-layer-group"></i>In combined file</span>' : sh.below)}
       </div>

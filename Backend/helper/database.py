@@ -2221,6 +2221,7 @@ class Database:
                                 target_season = season.get("season_number")
                                 target_episode = episode.get("episode_number")
                                 details.update({
+                                    "tmdb_id": tv_show.get("tmdb_id"),
                                     "imdb_id": tv_show.get("imdb_id") or imdb_id,
                                     "kitsu_id": tv_show.get("kitsu_id") or kitsu_id,
                                     "type": "tv",
@@ -2242,6 +2243,7 @@ class Database:
                                 if episode.get("episode_number") == absolute_episode and season.get("season_number") == 1:
                                     details = convert_objectid_to_str(episode)
                                     details.update({
+                                        "tmdb_id": tv_show.get("tmdb_id"),
                                         "imdb_id": tv_show.get("imdb_id") or imdb_id,
                                         "kitsu_id": tv_show.get("kitsu_id") or kitsu_id,
                                         "type": "tv",
@@ -2264,6 +2266,7 @@ class Database:
                                 if episode.get("episode_number") == episode_number:
                                     details = convert_objectid_to_str(episode)
                                     details.update({
+                                        "tmdb_id": tv_show.get("tmdb_id"),
                                         "imdb_id": tv_show.get("imdb_id") or imdb_id,
                                         "kitsu_id": tv_show.get("kitsu_id") or kitsu_id,
                                         "type": "tv",
@@ -2284,6 +2287,7 @@ class Database:
                     if packs:
                         details = {
                             "telegram": packs,
+                            "tmdb_id": tv_show.get("tmdb_id"),
                             "imdb_id": tv_show.get("imdb_id") or imdb_id,
                             "kitsu_id": tv_show.get("kitsu_id") or kitsu_id,
                             "tmdb_id": tv_show.get("tmdb_id") or tmdb_id,
@@ -2301,6 +2305,7 @@ class Database:
                         if season.get("season_number") == season_number:
                             details = convert_objectid_to_str(season)
                             details.update({
+                                "tmdb_id": tv_show.get("tmdb_id"),
                                 "imdb_id": tv_show.get("imdb_id") or imdb_id,
                                 "kitsu_id": tv_show.get("kitsu_id") or kitsu_id,
                                 "type": "tv",
