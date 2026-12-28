@@ -1481,6 +1481,9 @@ class Database:
             media_id = await self.update_movie(media, status)
         else:
             media_id = await self.update_tv_show(media, status)
+        #----- Every ingest path (channel, scan, manual add) closes matching requests here
+        if media_id:
+            create_task(self._close_requests(metadata_info))
         #----- Uncertain automatic match: flag the doc for review (written before auto-catalog runs)
         if media_id and metadata_info.get("match_review"):
             try:
@@ -1489,6 +1492,14 @@ class Database:
             except Exception as e:
                 LOGGER.warning(f"insert_media: could not store review flag for msg {msg_id}: {e}")
         return media_id
+
+    async def _close_requests(self, metadata_info: dict) -> None:
+        try:
+            from Backend.helper.requests_manager import auto_fulfill
+            await auto_fulfill(**{k: metadata_info.get(k) for k in (
+                "tmdb_id", "imdb_id", "media_type", "season_number", "episode_number")})
+        except Exception as e:
+            LOGGER.warning(f"[REQUEST] auto-fulfil failed: {e}")
 
     async def _build_media_schema(self, metadata_info: dict, channel: int, msg_id: int, size: str, name: str, raw_size: int = 0):
         metadata_info = with_video_part({**metadata_info, "name": name})

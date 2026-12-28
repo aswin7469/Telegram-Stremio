@@ -1132,6 +1132,8 @@ async def apply_media_rescan_api(request: Request, tmdb_id: str | int, db_index:
             await learn_from_manual_correction(db, media_type, updated_doc)
         except Exception as exc:
             LOGGER.warning(f"[MatchLearning] could not save correction: {exc}")
+    from Backend.helper.requests_manager import fulfill_existing
+    asyncio.create_task(fulfill_existing(media_type, updated_doc))
     asyncio.create_task(retag_media(_scan_client(), media_type, updated_doc))
     #----- Language / OTT catalogs for the new match (held back while it was flagged)
     start_single_media_catalog_sync(db, tmdb_id=updated_doc.get("tmdb_id"), media_type=media_type)

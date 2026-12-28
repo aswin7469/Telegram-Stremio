@@ -13,7 +13,6 @@ from Backend.helper.auto_catalog import start_single_media_catalog_sync
 from Backend.helper.encrypt import encode_string
 from Backend.helper.low_quality import block_low_quality_upload, detect_low_quality
 from Backend.helper.manual_add import resolve_telegram_message, stamp_caption_with_id
-from Backend.helper.requests_manager import auto_fulfill
 from Backend.helper.metadata.name_identity import alternate_media_title, choose_media_title
 from Backend.helper.metadata import caption_with_links, extract_default_id, has_raw_ref, metadata
 from Backend.helper.pyro import apply_video_thumb_to_metadata, clean_filename, finalize_media_name, get_readable_file_size, resolve_video_thumb_url
@@ -151,13 +150,6 @@ async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, st
         media_type=metadata_info.get("media_type"),
     )
     announce_new_media({**metadata_info, "file_name": title})
-    create_task(auto_fulfill(
-        tmdb_id=metadata_info.get("tmdb_id"),
-        imdb_id=metadata_info.get("imdb_id"),
-        media_type=metadata_info.get("media_type"),
-        season_number=metadata_info.get("season_number"),
-        episode_number=metadata_info.get("episode_number"),
-    ))
     return updated_id
 
 create_task(process_file())

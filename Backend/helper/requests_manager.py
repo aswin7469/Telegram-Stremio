@@ -390,15 +390,30 @@ async def auto_fulfill(tmdb_id=None, imdb_id=None, media_type: str = "movie", se
     #----- A new episode only closes title requests and the request for that exact episode
     scope = [{"season_number": None}, {"season_number": season_number, "episode_number": episode_number}]
     query = {"media_type": media_type, "status": "pending", "$and": [{"$or": ors}, {"$or": scope}]}
-    waiting = [d async for d in _coll().find(query)]
-    result = await _coll().update_many(
-        query,
-        {"$set": {"status": "uploaded", "updated_at": datetime.utcnow()}},
-    )
-    if result.modified_count:
-        LOGGER.info(f"[REQUEST] auto-fulfilled {result.modified_count} request(s) for {media_type} tmdb={tmdb_id} imdb={imdb_id}")
-    if waiting:
+    #----- Claim one at a time so files arriving together cannot message a user twice
+    closed = []
+    while doc := await _coll().find_one_and_update(
+        query, {"$set": {"status": "uploaded", "updated_at": datetime.utcnow()}},
+        return_document=ReturnDocument.AFTER,
+    ):
+        closed.append(doc)
+    if closed:
+        LOGGER.info(f"[REQUEST] auto-fulfilled {len(closed)} request(s) for {media_type} tmdb={tmdb_id} imdb={imdb_id}")
         from Backend.pyrofork.bot import StreamBot
-        for doc in waiting:
+        for doc in closed:
             await notify_requester(StreamBot, doc, "uploaded")
-    return result.modified_count
+    return len(closed)
+
+
+#----- After a re-match moved files to another title: close whatever that title now covers
+async def fulfill_existing(media_type: str, media: dict) -> None:
+    ids = {"tmdb_id": media.get("tmdb_id"), "imdb_id": media.get("imdb_id"), "media_type": media_type}
+    if _norm_type(media_type) == "movie":
+        if media.get("telegram"):
+            await auto_fulfill(**ids)
+        return
+    for season in media.get("seasons") or []:
+        for episode in season.get("episodes") or []:
+            if episode.get("telegram"):
+                await auto_fulfill(**ids, season_number=season.get("season_number"),
+                                   episode_number=episode.get("episode_number"))
