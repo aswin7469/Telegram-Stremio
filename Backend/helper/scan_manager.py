@@ -633,16 +633,18 @@ class ScanManager:
         return getattr(probe, "id", None)
 
     #----- One bad message must not abort the whole batch (gather) and with it the scan
-    async def _process_message(self, client, message, chat_id: int, known_sources: set | None = None) -> None:
+    async def _process_message(self, client, message, chat_id: int, known_sources: set | None = None,
+                               prepare_only: bool = False) -> Optional[dict]:
         try:
-            await self._handle_message(client, message, chat_id, known_sources)
+            return await self._handle_message(client, message, chat_id, known_sources, prepare_only)
         except asyncio.CancelledError:
             raise
         except Exception as e:
             LOGGER.error(f"[ScanManager] Failed to process msg {getattr(message, 'id', '?')} in {chat_id}: {e}")
             self.state["counters"]["errors"] += 1
 
-    async def _handle_message(self, client, message, chat_id: int, known_sources: set | None = None) -> None:
+    async def _handle_message(self, client, message, chat_id: int, known_sources: set | None = None,
+                              prepare_only: bool = False) -> Optional[dict]:
         s = self.state
         db = self._db
         #----- Quick scan only indexes: no skip channel, skip entries, deletions or thumbnails
@@ -730,14 +732,17 @@ class ScanManager:
         if not quick:
             await apply_video_thumb_to_metadata(metadata_info, message, encoded, client)
 
-        insert_status: dict = {"keep_files": True} if quick else {}
+        #----- Quick scan writes these in batches (scan_batch.write_batch)
+        if prepare_only:
+            metadata_info["encoded_string"] = encoded
+            return dict(metadata_info=metadata_info, channel=channel_int, msg_id=msg_id, size=size,
+                        name=title_clean, raw_size=raw_size, status={"keep_files": True})
+
+        insert_status: dict = {}
         try:
             from Backend.pyrofork.plugins.receiver import db_lock
             #----- db_lock keeps parallel bots and live ingestion from overwriting each other
             async with db_lock, self._db_lock:
-                if quick and await self._stream_id_exists(channel_int, msg_id):
-                    s["counters"]["skipped_dup"] += 1
-                    return
                 updated_id = await db.insert_media(
                     metadata_info,
                     channel=channel_int,
@@ -750,8 +755,6 @@ class ScanManager:
             if updated_id:
                 if insert_status.get("advanced_filter_skipped"):
                     s["counters"]["skipped_dup"] += 1
-                    if quick:
-                        return
                     await route_to_skip_channel(
                         client, message,
                         reason=make_reason(
@@ -769,8 +772,6 @@ class ScanManager:
                         await stamp_caption_with_id(message, metadata_info)
             else:
                 s["counters"]["skipped_meta"] += 1
-                if quick:
-                    return
                 await record_skipped_message(message, make_reason("insert_failed", title_clean), source="ScanManager")
         except Exception as e:
             LOGGER.error(f"[ScanManager] DB insert error msg {msg_id}: {e}")

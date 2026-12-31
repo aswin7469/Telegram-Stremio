@@ -4,20 +4,23 @@ Ported from the CaitlinStream fork. Duplicate lookups are batched per range,
 and nothing is sent to the skip channel, logged as skipped or deleted.
 """
 import asyncio
-import os
 from collections import deque
 
 from pyrogram.enums import ChatMemberStatus
 from pyrogram.errors import FloodWait
 
 from Backend.helper.encrypt import encode_string
+from Backend.helper.manual_add import has_raw_ref, stamp_caption_with_id
+from Backend.helper.scan_batch import write_batch
+from Backend.helper.settings_manager import SettingsManager
 from Backend.logger import LOGGER
 
 BATCH_SIZE = 200
 MAX_EMPTY_BATCHES = 10
 MAX_ID_CAP = 1_000_000
-_configured = os.getenv("QUICK_SCAN_CONCURRENCY", "")
-CONCURRENCY = max(1, min(64, int(_configured))) if _configured.isdigit() else 16
+#----- Per bot, so throughput grows with the number of bots; no overall cap
+LANES_PER_BOT = 2
+FILES_PER_LANE = 32
 
 
 async def existing_sources(db, channel: int, message_ids: list) -> set:
@@ -55,14 +58,18 @@ async def existing_sources(db, channel: int, message_ids: list) -> set:
 async def _eligible_bots(chat_id: int) -> list:
     from Backend.pyrofork.bot import multi_clients
 
-    bots = []
-    for _, client in sorted(multi_clients.items()):
+    async def eligible(client):
         try:
             member = await client.get_chat_member(chat_id, "me")
             if member.status in (ChatMemberStatus.OWNER, ChatMemberStatus.ADMINISTRATOR):
-                bots.append(client)
+                return client
         except Exception as exc:
             LOGGER.warning(f"[QuickScan] A bot cannot read {chat_id}: {type(exc).__name__}")
+        return None
+
+    #----- Negative ids are the userbot session, not a bot
+    found = await asyncio.gather(*(eligible(c) for i, c in sorted(multi_clients.items()) if i >= 0))
+    bots = [c for c in found if c is not None]
     if not bots:
         raise RuntimeError("No connected bot is an admin in this channel.")
     return bots
@@ -77,7 +84,8 @@ async def scan_channel(manager, chat_id: int, ch_key: str, first_id: int, last_i
         bots = bots[:1]
     end = last_id + 1 if last_id is not None else MAX_ID_CAP
     channel = int(str(chat_id).replace("-100", ""))
-    limit = asyncio.Semaphore(CONCURRENCY)
+    #----- Telegram limits caption edits, so each bot edits one at a time
+    edit_locks = {id(bot): asyncio.Lock() for bot in bots}
     retry: deque = deque()
     done: dict = {}
     next_id, watermark, empty_streak = first_id, first_id, 0
@@ -113,16 +121,38 @@ async def scan_channel(manager, chat_id: int, ch_key: str, first_id: int, last_i
                 await manager.sleep_unless_stopped(failures)
         return None
 
-    async def process(bot, message, known):
+    async def process(limit, bot, message, known):
         async with limit:
             await manager._online_gate.wait()
             if stopped():
-                return
-            await manager._process_message(bot, message, chat_id, known_sources=known)
-            state["counters"]["processed"] += 1
+                return None
+            row = await manager._process_message(bot, message, chat_id, known_sources=known, prepare_only=True)
+            if row is None:
+                state["counters"]["processed"] += 1
+            return row
+
+    async def save(bot, rows, messages):
+        counters = state["counters"]
+        by_id = {m.id: m for m in messages}
+
+        async def committed(row):
+            status, message = row["status"], by_id[row["msg_id"]]
+            counters["processed"] += 1
+            if status.get("failed"):
+                counters["errors"] += 1
+            elif status.get("duplicate_skipped") or status.get("advanced_filter_skipped"):
+                counters["skipped_dup"] += 1
+            else:
+                counters["indexed"] += 1
+                if SettingsManager.current().cleanup_captions or has_raw_ref(message.caption):
+                    async with edit_locks[id(bot)]:
+                        await stamp_caption_with_id(message, row["metadata_info"])
+
+        await write_batch(manager, rows, committed)
 
     async def lane(bot):
         nonlocal watermark, empty_streak
+        limit = asyncio.Semaphore(FILES_PER_LANE)
         while not stopped():
             await manager._online_gate.wait()
             bounds = reserve()
@@ -135,7 +165,9 @@ async def scan_channel(manager, chat_id: int, ch_key: str, first_id: int, last_i
                 return
             known = await existing_sources(
                 manager._db, channel, [m.id for m in messages if m.video or m.document])
-            await asyncio.gather(*(process(bot, m, known) for m in messages))
+            rows = await asyncio.gather(*(process(limit, bot, m, known) for m in messages))
+            if not stopped():
+                await save(bot, [r for r in rows if r is not None], messages)
             if stopped():
                 return  # the unfinished range is replayed on resume
             state["counters"]["total_found"] += len(messages)
@@ -148,7 +180,9 @@ async def scan_channel(manager, chat_id: int, ch_key: str, first_id: int, last_i
             await manager._persist()
 
     LOGGER.info(f"[QuickScan] Scanning {chat_id} from id {first_id} with {len(bots)} bot(s)")
-    tasks = [asyncio.create_task(lane(bot)) for bot in bots]
+    #----- Without a known end the batches must stay in order, so only one lane
+    lanes = LANES_PER_BOT if last_id is not None else 1
+    tasks = [asyncio.create_task(lane(bot)) for bot in bots for _ in range(lanes)]
     try:
         await asyncio.gather(*tasks)
     finally:

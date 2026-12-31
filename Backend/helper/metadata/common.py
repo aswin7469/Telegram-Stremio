@@ -32,7 +32,8 @@ COMBINED_EPISODE_BASE = 1000
 
 GRADIENT_COVER_BASE = "https://gradient-cover-api.vercel.app"
 
-API_SEMAPHORE = asyncio.Semaphore(12)
+#----- Shared by all scans; the metadata providers rate-limit above roughly this
+API_SEMAPHORE = asyncio.Semaphore(32)
 
 # Shared caches (provider modules may also keep their own)
 IMDB_CACHE = BoundedDict(300)
