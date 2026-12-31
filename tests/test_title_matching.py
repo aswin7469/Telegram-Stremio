@@ -74,7 +74,7 @@ def calls(monkeypatch):
                     "quality": kwargs.get("quality"),
                 }
             recorded.append(rec)
-            return {"title": args[0], "quality": kwargs.get("quality"), "media_type": kind}
+            return {"title": args[0], "year": kwargs.get("year"), "quality": kwargs.get("quality"), "media_type": kind}
         return fake
 
     async def fake_encode(_data):

@@ -41,11 +41,28 @@ def _year_exact(c: dict, year) -> bool:
         return False
 
 
+#----- Movies: a year in the file name allows at most one year of difference
+def movie_year_ok(found_year, file_year) -> bool:
+    return not file_year or _year_ok({"year": found_year}, file_year)
+
+
+def year_review_reason(name: str, found_year, file_year) -> Optional[dict]:
+    """Flag any difference between the file's year and the matched title's year."""
+    try:
+        found_year, file_year = int(found_year or 0), int(file_year or 0)
+    except (TypeError, ValueError):
+        return None
+    if not found_year or not file_year or found_year == file_year:
+        return None
+    return {"code": "year_mismatch", "text": f"The file says {file_year} but '{name}' is from {found_year}."}
+
+
 def _key(c: dict) -> tuple:
     return (c.get("source"), str(c.get("id")))
 
 
-def order_candidates(cands: list, year=None, hints: dict | None = None, threshold: float = 0.0) -> tuple[list, dict]:
+def order_candidates(cands: list, year=None, hints: dict | None = None, threshold: float = 0.0,
+                     strict_year: bool = False) -> tuple[list, dict]:
     """Candidates above ``threshold`` in preference order, plus what decided it.
 
     Same-name candidates (matching the year when one is given) come first; among
@@ -56,6 +73,8 @@ def order_candidates(cands: list, year=None, hints: dict | None = None, threshol
     hints = hints or {}
     pool = [c for c in cands if float(c.get("score") or 0) >= threshold]
     info = {"tie": [], "hint_used": False, "year_used": False, "indian_alternative": None}
+    if strict_year:
+        pool = [c for c in pool if movie_year_ok(c.get("year"), year)]
     if not pool:
         return [], info
 
@@ -174,20 +193,6 @@ def review_reasons(title: str, chosen: Optional[dict], info: dict, hints: dict |
             "code": "episode_missing",
             "text": f"'{name}' does not list S{int(season):02d}E{int(episode):02d}.",
         })
-    #----- The file year does not fit the chosen title: a show cannot start after its file's year,
-    #----- and a season-1 file is dated (about) the show's first year. Only flags; never changes the pick.
-    try:
-        file_year, chosen_year = int(year or 0), int(chosen.get("year") or 0)
-    except (TypeError, ValueError):
-        file_year = chosen_year = 0
-    #----- Series only: movie release years drift between regions/dubs and are filtered by the search already
-    if file_year and chosen_year and season is not None:
-        first_season = int(season) <= 1
-        if chosen_year > file_year + 1 or (first_season and abs(chosen_year - file_year) > 1):
-            reasons.append({
-                "code": "year_mismatch",
-                "text": f"The file says {file_year} but '{name}' is from {chosen_year}.",
-            })
     tie = info.get("tie") or []
     if len(tie) > 1 and (year or hints.get("indian")):
         reasons.append({

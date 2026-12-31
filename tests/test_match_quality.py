@@ -363,7 +363,7 @@ def test_episode_only_name_falls_back_to_movie(recorded, monkeypatch):
 
 def test_manual_id_drops_review_info(recorded, monkeypatch):
     async def flagged(*args, **kwargs):
-        return {"title": "X", "media_type": "movie", "match_review": {"reasons": [{"code": "tie"}]}}
+        return {"title": "X", "year": 2020, "media_type": "movie", "match_review": {"reasons": [{"code": "tie"}]}}
     monkeypatch.setattr(entry, "resolve_movie", flagged)
     assert "match_review" in run(entry.metadata("X.2020.mkv", 222, 5))
     assert "match_review" not in run(entry.metadata("X.2020.mkv", 222, 5, override_id="tt0000001"))
@@ -512,7 +512,7 @@ def test_scan_flags_year_and_name_mismatch():
            "telegram": [{"name": "Animal.2023.Hindi.1080p.mkv", "id": "a"}]}
     review = run(match_review.scan_doc(doc, "movie"))
     assert review["reasons"][0]["code"] == "year_mismatch"
-    doc["title"] = "Animal"
+    doc.update(title="Animal", release_year=2023)
     assert run(match_review.scan_doc(doc, "movie")) is None
 
 
@@ -671,16 +671,12 @@ def test_audio_only_hint_decision_is_flagged_but_platform_hint_is_not():
     assert ordered[0]["id"] == 2 and "hint_decided" not in codes
 
 
-def test_year_mismatch_flags_series_only():
-    vip = {"title": "VIP (TH)", "year": 2023, "name_score": 1.0, "indian": None}
-    codes = [r["code"] for r in review_reasons("VIP", vip, {}, {}, year=2019, season=1, episode=16)]
-    assert "year_mismatch" in codes
-    #----- Later season dated by its own year is normal ("The Boys (2024) S04")
-    boys = {"title": "The Boys", "year": 2019, "name_score": 1.0, "indian": None}
-    assert review_reasons("The Boys", boys, {}, {}, year=2024, season=4, episode=1) == []
-    #----- Movies are never flagged for the year
-    movie = {"title": "International Khiladi", "year": 1999, "name_score": 1.0, "indian": None}
-    assert review_reasons("International Khiladi", movie, {}, {}, year=1997) == []
+def test_year_rules():
+    from Backend.helper.metadata.matching import movie_year_ok, year_review_reason
+    assert movie_year_ok(2023, 2024) and movie_year_ok(1999, None)
+    assert not movie_year_ok(2021, 2024) and not movie_year_ok(None, 2024)
+    assert year_review_reason("X", 2023, 2024)["code"] == "year_mismatch"
+    assert year_review_reason("The Boys", 2019, 2024) and not year_review_reason("X", 2024, 2024)
 
 
 def test_tmdb_connection_reset_is_retried(monkeypatch):

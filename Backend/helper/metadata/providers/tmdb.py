@@ -29,7 +29,7 @@ from Backend.helper.metadata.common import (
     alias_similarity,
 )
 from Backend.helper.metadata.hints import is_indian
-from Backend.helper.metadata.matching import order_candidates
+from Backend.helper.metadata.matching import order_candidates, movie_year_ok
 from Backend.helper.settings_manager import SettingsManager
 from Backend.logger import LOGGER
 
@@ -231,7 +231,12 @@ async def search_candidates(title: str, type_: str, year: Optional[int] = None) 
     async def _produce():
         try:
             results = await raw_search(title, type_, None if is_tv else year)
-            return await score_results(results, title, year, type_)
+            cands = await score_results(results, title, year, type_)
+            #----- TMDB's year filter can miss a release one year off, so look again without it
+            if not is_tv and year and not any(
+                    c["score"] >= TMDB_THRESHOLD and movie_year_ok(c.get("year"), year) for c in cands):
+                cands = await score_results(await raw_search(title, type_, None), title, year, type_)
+            return cands
         except Exception as e:
             LOGGER.error(f"TMDb search failed for '{title}' [{type_}]: {e}")
             return []
@@ -244,7 +249,8 @@ async def safe_search(title: str, type_: str, year: Optional[int] = None, hints:
     """Best TMDB search hit or None. ``info`` (optional dict) gets the chosen candidate and tie details."""
     info = info if info is not None else {}
     cands = await search_candidates(title, type_, year)
-    ordered, order_info = order_candidates(cands, year=year, hints=hints, threshold=TMDB_THRESHOLD)
+    ordered, order_info = order_candidates(cands, year=year, hints=hints, threshold=TMDB_THRESHOLD,
+                                           strict_year=type_ == "movie")
     info.update(order_info)
     info["candidates"] = cands[:6]
     if not ordered:

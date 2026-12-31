@@ -20,6 +20,7 @@ from Backend.helper.metadata.common import (
     split_default_id,
 )
 from Backend.helper.metadata.hints import build_hints
+from Backend.helper.metadata.matching import movie_year_ok, year_review_reason
 from Backend.helper.metadata.parse import (
     analyze_metadata_failure,
     apply_combined_override,
@@ -279,10 +280,17 @@ async def metadata(
                 result = await resolve_anime_movie(
                     title, encoded_string, year=year, quality=quality
                 )
+                if result and not movie_year_ok(result.get("year"), year):
+                    result = None
             if result is None:
                 result = await resolve_movie(
                     title, encoded_string, year=year, quality=quality, default_id=default_id, hints=hints
                 )
+        #----- A movie more than a year away from the file's year is skipped, never guessed
+        year_rejected = None
+        if result is not None and not default_id and result.get("media_type") == "movie" \
+                and not movie_year_ok(result.get("year"), year):
+            year_rejected, result = result, None
         if result is not None:
             if anime_channel:
                 result["is_anime"] = True
@@ -293,11 +301,17 @@ async def metadata(
             #----- Review flags only make sense for automatic matches
             if default_id:
                 result.pop("match_review", None)
+            elif reason := year_review_reason(result.get("title"), result.get("year"), year):
+                review = result.setdefault("match_review", {"reasons": [], "candidates": []})
+                review["reasons"].insert(0, reason)
         if result:
             ensure_media_ids(result, seed=str(result.get("title") or ""))
         else:
             searched = describe_search(title, year, season, episode, tv=is_tv, absolute=absolute)
-            if default_id:
+            if year_rejected:
+                set_reason(skip_info, "year_mismatch",
+                           f"{searched}; found '{year_rejected.get('title')}' ({year_rejected.get('year')})")
+            elif default_id:
                 set_reason(skip_info, "id_not_found", f"{default_id} for {searched}")
             else:
                 set_reason(skip_info, "no_match", searched)

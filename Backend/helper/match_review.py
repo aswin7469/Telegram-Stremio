@@ -278,10 +278,6 @@ def generic_episode_ratio(doc: dict) -> tuple[int, int]:
     return generic, total
 
 
-def _doc_titles(doc: dict) -> List[str]:
-    return [t for t in (doc.get("title"), doc.get("title_english"), doc.get("original_title")) if t]
-
-
 def _parsed_files(doc: dict) -> List[dict]:
     from Backend.helper.metadata.parse import parse_media_name
     from Backend.helper.pyro import clean_filename
@@ -336,7 +332,6 @@ async def scan_doc(doc: dict, media_type: str) -> Optional[dict]:
 
     #----- GuessIt is CPU-bound: parse off the event loop so streaming stays responsive
     parsed = await asyncio.to_thread(_parsed_files, doc)
-    titles = _doc_titles(doc)
 
     #----- (b) Indian-only files on a non-Indian title, while a same-name Indian title exists
     lang = str(doc.get("original_language") or "").lower()
@@ -354,7 +349,7 @@ async def scan_doc(doc: dict, media_type: str) -> Optional[dict]:
             })
             candidates.append(public_candidate(twin))
 
-    #----- (c) filename year far from the stored year and a different name
+    #----- (c) filename year differs from the stored year
     stored_year = doc.get("release_year") or 0
     for p in parsed:
         year, ftitle = p.get("year"), p.get("title")
@@ -364,9 +359,7 @@ async def scan_doc(doc: dict, media_type: str) -> Optional[dict]:
             diff = int(year) - int(stored_year)
         except (TypeError, ValueError):
             continue
-        #----- A series file year is usually the season's year, so only "before the show began" counts
-        far = diff < -1 if media_type == "tv" else abs(diff) > 1
-        if far and max((title_similarity(ftitle, t) for t in titles), default=0.0) < EXACT_NAME:
+        if diff:
             reasons.append({
                 "code": "year_mismatch",
                 "text": f"File says '{ftitle}' ({year}) but the title is '{doc.get('title')}' ({stored_year}).",

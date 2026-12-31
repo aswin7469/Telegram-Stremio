@@ -192,7 +192,7 @@ def test_metadata_reason_lookup_error(monkeypatch):
 
 def test_metadata_success_leaves_reason_empty(monkeypatch):
     async def hit(*args, **kwargs):
-        return {"media_type": "movie", "title": "Fighter", "tmdb_id": 1, "imdb_id": "tt0000001"}
+        return {"media_type": "movie", "title": "Fighter", "year": 2024, "tmdb_id": 1, "imdb_id": "tt0000001"}
     monkeypatch.setattr(entry, "resolve_movie", hit)
     result, info = _meta("Fighter.2024.1080p.mkv")
     assert result["title"] == "Fighter" and info == {}
