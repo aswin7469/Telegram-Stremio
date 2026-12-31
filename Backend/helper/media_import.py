@@ -46,6 +46,9 @@ class MediaImportManager:
         if doc:
             doc.pop("_id", None)
             self.state = {**self._blank(), **doc}
+            if self.state.get("cancel_requested") and self.state.get("status") in {"running", "paused", "cancelling"}:
+                self.state.update(status="cancelled", resume_on_boot=False)
+                await self._persist()
             if self.state.get("status") in {"running", "cancelling"}:
                 self.state["status"] = "paused"
                 self.state["resume_on_boot"] = True
@@ -84,7 +87,8 @@ class MediaImportManager:
             await self._persist()
             return
         self._restart_requested = True
-        self.state["resume_on_boot"] = True
+        #----- An import the user paused stays paused after the restart
+        self.state["resume_on_boot"] = self.state.get("status") == "running"
         try:
             from Backend.helper import log_channel
             log_channel.log_task("pause", "Media Import", [("ℹ️", "Reason", "Application restart checkpoint")], emoji="📥")
@@ -178,6 +182,11 @@ class MediaImportManager:
             return {"ok": False, "message": "Media import is not paused."}
         self.state["status"] = "running"
         self._resume.set()
+        #----- Paused before a restart: there is no task to wake, so start one
+        if not self._task or self._task.done():
+            self._cancel = False
+            self._restart_requested = False
+            self._task = asyncio.create_task(self._run())
         await self._persist()
         try:
             from Backend.helper import log_channel
@@ -190,6 +199,11 @@ class MediaImportManager:
         if self.state["status"] not in ("running", "paused"):
             return {"ok": False, "message": "No media import is running."}
         self._cancel = True
+        self.state["cancel_requested"] = True
+        self.state["resume_on_boot"] = False
+        #----- Nothing is running after a restart, so close the job here
+        if not self._task or self._task.done():
+            self.state["status"] = "cancelled"
         self._resume.set()
         self._activity_gate.set()
         await self._persist()
