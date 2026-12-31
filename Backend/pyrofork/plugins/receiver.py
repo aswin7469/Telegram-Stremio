@@ -393,9 +393,9 @@ async def file_receive_handler(client: Client, message: Message):
         LOGGER.info(f"Sleeping for {str(e.value)}s")
         await asleep(e.value)
         await message.reply_text(
-            text=f"Got Floodwait of {str(e.value)}s",
+            text=f"⏳ <b>Telegram rate limit</b>\nPaused for {e.value}s.",
             disable_web_page_preview=True,
-            parse_mode=ParseMode.MARKDOWN
+            parse_mode=ParseMode.HTML
         )
 
 

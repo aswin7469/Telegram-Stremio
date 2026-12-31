@@ -1,4 +1,5 @@
 import re
+from html import escape
 from typing import Optional
 
 #----- Split-part / archive suffixes, then one container extension (".ts" must never read as Telesync)
@@ -122,8 +123,11 @@ async def _notify_owner(label: str, name: str, channel: str, source: str) -> Non
             return
         await bot.send_message(
             int(Telegram.OWNER_ID),
-            f"Skipped low-quality upload ({label})\nFile: {name}\nChannel: {channel}",
-            parse_mode=ParseMode.DISABLED,
+            "📉 <b>Low-quality upload skipped</b>\n\n"
+            f"🏷 <b>Type:</b> {escape(str(label))}\n"
+            f"📄 <b>File:</b> <code>{escape(str(name))}</code>\n"
+            f"📢 <b>Channel:</b> {escape(str(channel))}",
+            parse_mode=ParseMode.HTML,
             disable_web_page_preview=True,
         )
     except Exception as e:

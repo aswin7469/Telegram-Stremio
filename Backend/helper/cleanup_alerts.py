@@ -34,19 +34,21 @@ async def task_completed(kind: str, db, low_quality_manager=None) -> None:
             import Backend.pyrofork.bot as botmod
             from Backend.config import Telegram
             from Backend.helper.settings_manager import SettingsManager
+            from pyrogram.enums.parse_mode import ParseMode
             from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
             bot = getattr(botmod, "StreamBot", None)
             if bot is None or not Telegram.OWNER_ID:
                 return
             base_url = str(getattr(Telegram, "BASE_URL", "") or SettingsManager.current().base_url or "").rstrip("/")
             keyboard = InlineKeyboardMarkup([[
-                InlineKeyboardButton("Open Tasks", url=f"{base_url}/admin/tools")
+                InlineKeyboardButton("🛠 Open Tasks", url=f"{base_url}/admin/tools")
             ]]) if base_url else None
             await bot.send_message(
                 int(Telegram.OWNER_ID),
-                "Maintenance scans completed.\\n"
-                f"Dead links found: {len(dead)}\\n"
-                f"Low-quality files found: {len(low_quality)}",
+                "🧹 <b>Maintenance scans completed</b>\n\n"
+                f"🔗 <b>Dead links found:</b> {len(dead)}\n"
+                f"📉 <b>Low-quality files found:</b> {len(low_quality)}",
+                parse_mode=ParseMode.HTML,
                 reply_markup=keyboard,
                 disable_web_page_preview=True,
             )

@@ -176,7 +176,7 @@ async def stop_services():
             except ConnectionError:
                 LOGGER.info("%s was already terminated; skipping stop.", client_name)
             except Exception:
-                LOGGER.warning("Failed to stop %s cleanly:\\n%s", client_name, format_exc())
+                LOGGER.warning("Failed to stop %s cleanly:\n%s", client_name, format_exc())
 
         await db.disconnect()
         LOGGER.info("Services stopped successfully.")
