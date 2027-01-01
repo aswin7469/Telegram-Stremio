@@ -814,13 +814,12 @@ async def get_library_stats() -> dict:
 
     totals = await library_totals(db)
     media_bytes = int(totals.get("media_size_bytes") or 0)
-    unknown = int(totals.get("unknown_size_files") or 0)
     return {
         "movies": int(totals.get("movies") or 0),
         "shows": int(totals.get("series") or 0),
         "total_files": int(totals.get("files") or 0),
         "file_size_bytes": media_bytes,
-        "media_size": format_media_size(media_bytes, unknown),
+        "media_size": format_media_size(media_bytes),
         "updated_at": int(time.time()),
     }
 

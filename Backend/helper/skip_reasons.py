@@ -3,6 +3,7 @@ from typing import Optional
 #----- Why a file was not indexed: code -> short English label
 REASONS = {
     "no_match": "No match found",
+    "review_declined": "Match declined in review",
     "year_mismatch": "Release year does not match",
     "id_not_found": "Given ID not found",
     "no_title": "No title in file name",

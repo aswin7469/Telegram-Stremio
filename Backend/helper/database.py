@@ -1534,6 +1534,7 @@ class Database:
                 id=metadata_info['encoded_string'],
                 name=name,
                 size=size,
+                size_bytes=raw_size or None,
             )
 
         def _as_int(val):

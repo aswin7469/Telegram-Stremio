@@ -122,7 +122,7 @@ async def flag_after_insert(db, metadata_info: dict, media_id) -> bool:
         await col.update_one({"_id": media_id}, {"$set": {REVIEW_FIELD: _clean_review(
             {**review, "files": [file_name]}, "ingest")}})
         LOGGER.info(f"[REVIEW] flagged '{doc.get('title')}' ({collection_name} {doc.get('tmdb_id')}) for review")
-        queue_owner_notice(doc, collection_name, review)
+        queue_owner_notice(doc, collection_name, review, db_index)
         return True
     return False
 
@@ -162,10 +162,12 @@ async def mark_manual(db, media_type: str, tmdb_id: int, db_index: int, field: s
 
 _notified = BoundedDict(2000)
 _pending: List[str] = []
+#----- Button data ("m:1:123") for each pending entry, in the same order
+_pending_keys: List[str] = []
 _notify_task: Optional[asyncio.Task] = None
 
 
-def queue_owner_notice(doc: dict, collection_name: str, review: dict) -> None:
+def queue_owner_notice(doc: dict, collection_name: str, review: dict, db_index: int = 1) -> None:
     global _notify_task
     key = (collection_name, doc.get("tmdb_id"))
     if key in _notified:
@@ -194,6 +196,7 @@ def queue_owner_notice(doc: dict, collection_name: str, review: dict) -> None:
     if file_name:
         line += f"\n📄 <b>File:</b> <code>{escape(file_name)}</code>"
     _pending.append(line)
+    _pending_keys.append(f"{'t' if collection_name == 'tv' else 'm'}:{db_index}:{doc.get('tmdb_id')}")
     if _notify_task is None or _notify_task.done():
         try:
             _notify_task = asyncio.get_running_loop().create_task(_flush_notices())
@@ -201,7 +204,7 @@ def queue_owner_notice(doc: dict, collection_name: str, review: dict) -> None:
             _pending.clear()
 
 
-def review_notice_text(entries: List[str]) -> str:
+def _shown_entries(entries: List[str]) -> List[str]:
     #----- Whole entries only, so the HTML stays valid under Telegram's 4096 limit
     shown, size = [], 0
     for entry in entries[:_NOTIFY_MAX_TITLES]:
@@ -209,18 +212,26 @@ def review_notice_text(entries: List[str]) -> str:
         if shown and size > 3500:
             break
         shown.append(entry)
+    return shown
+
+
+def review_notice_text(entries: List[str]) -> str:
+    shown = _shown_entries(entries)
     count = len(entries)
+    if len(shown) > 1:
+        shown = [f"<b>{i}.</b> {entry}" for i, entry in enumerate(shown, 1)]
     parts = [f"⚠️ <b>{count} title{'' if count == 1 else 's'} to review</b>\nThe match may be wrong.", *shown]
     if count > len(shown):
         parts.append(f"➕ <i>{count - len(shown)} more in the dashboard</i>")
-    parts.append("<i>Still visible in Stremio. Confirm or fix the match in the dashboard.</i>")
+    parts.append("<i>Still visible in Stremio. Approve, decline, or fix the match in the dashboard.</i>")
     return "\n\n".join(parts)
 
 
 async def _flush_notices() -> None:
     await asyncio.sleep(_NOTIFY_DELAY)
-    queued = list(_pending)
+    queued, keys = list(_pending), list(_pending_keys)
     _pending.clear()
+    _pending_keys.clear()
     if not queued:
         return
     text = review_notice_text(queued)
@@ -236,9 +247,17 @@ async def _flush_notices() -> None:
         if bot is None or not Telegram.OWNER_ID:
             return
         base_url = str(getattr(Telegram, "BASE_URL", "") or SettingsManager.current().base_url or "").rstrip("/")
-        keyboard = InlineKeyboardMarkup([[
-            InlineKeyboardButton("Open Media Dashboard", url=f"{base_url}/media/manage?review=1")
-        ]]) if base_url else None
+        keys = keys[:len(_shown_entries(queued))]
+        rows = []
+        for i, key in enumerate(keys, 1):
+            number = f" {i}" if len(keys) > 1 else ""
+            rows.append([
+                InlineKeyboardButton(f"✅ Approve{number}", callback_data=f"mrv:ok:{key}"),
+                InlineKeyboardButton(f"❌ Decline{number}", callback_data=f"mrv:no:{key}"),
+            ])
+        if base_url:
+            rows.append([InlineKeyboardButton("🗂 Open Media Dashboard", url=f"{base_url}/media/manage?review=1")])
+        keyboard = InlineKeyboardMarkup(rows) if rows else None
         await bot.send_message(
             int(Telegram.OWNER_ID), text, parse_mode=ParseMode.HTML,
             reply_markup=keyboard, disable_web_page_preview=True,

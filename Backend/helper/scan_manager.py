@@ -140,6 +140,19 @@ class ScanManager:
         mode = "quick" if self.state.get("mode") == "quick" else "scan"
         return await self.start(client, [], mode=mode)
 
+    async def until_stopped(self, awaitable):
+        """Await it, but cancel it as soon as Pause, Cancel or a restart is requested (returns None)."""
+        task = asyncio.ensure_future(awaitable)
+        stop = asyncio.ensure_future(self._stop_event.wait())
+        try:
+            await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
+            return task.result() if task.done() else None
+        finally:
+            stop.cancel()
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, stop, return_exceptions=True)
+
     async def sleep_unless_stopped(self, seconds: float) -> None:
         try:
             await asyncio.wait_for(self._stop_event.wait(), timeout=seconds)
@@ -210,9 +223,13 @@ class ScanManager:
             merged = self._blank_state()
             merged.update(doc)
             merged["cursors"] = {str(k): int(v) for k, v in (merged.get("cursors") or {}).items()}
+            stop_requested = merged.get("stop_requested")
             if merged["status"] == "running":
-                merged["status"] = "paused"
+                #----- "paused" resumes on boot; a scan the user stopped must not
+                merged["status"] = "cancelled" if stop_requested else "paused"
             self.state = merged
+            if stop_requested == "cancel" and merged.get("pending"):
+                await self._discard_job()
             if self.state["status"] == "paused":
                 LOGGER.info("[ScanManager] Found an interrupted scan — marked as paused (resumable).")
             await self._persist()
@@ -351,6 +368,7 @@ class ScanManager:
                 self.state["start_id"] = None
                 self.state["end_id"] = None
             self.state["status"] = "running"
+            self.state["stop_requested"] = None
             self.state["error"] = None
             self.state["finished_at"] = 0.0
             self.state["started_at"] = _now()
@@ -375,8 +393,11 @@ class ScanManager:
         if self.state["status"] != "running":
             return {"ok": False, "message": "No scan is currently running."}
         self._cancel = True
+        #----- Saved at once, so a restart before the task ends cannot resume it
+        self.state["stop_requested"] = "cancel" if self._discard else "pause"
         self._stop_event.set()
         self._online_gate.set()
+        await self._persist()
         try:
             from Backend.helper import log_channel
             log_channel.log_task("cancel" if self._discard else "pause", "Channel Scan", emoji="📡")
@@ -407,7 +428,7 @@ class ScanManager:
                     s["cursors"].pop(ch, None)
         s.update(status="cancelled", pending=[], selected_channels=[], current_channel=None,
                  current_channel_name="", current_id=0, current_target_id=0,
-                 start_id=None, end_id=None, finished_at=_now())
+                 start_id=None, end_id=None, stop_requested=None, finished_at=_now())
         self._discard = False
         await self._persist()
 
@@ -544,10 +565,12 @@ class ScanManager:
                 break
 
             try:
-                messages = await client.get_messages(chat_id, batch_ids)
+                messages = await self.until_stopped(client.get_messages(chat_id, batch_ids))
             except FloodWait as e:
                 LOGGER.info(f"[ScanManager] FloodWait {e.value}s — sleeping…")
-                await asyncio.sleep(e.value)
+                await self.sleep_unless_stopped(e.value)
+                if self._cancel or self._restart_requested:
+                    break
                 try:
                     messages = await client.get_messages(chat_id, batch_ids)
                 except Exception as ex:
@@ -567,6 +590,8 @@ class ScanManager:
                 s["current_id"] = current
                 continue
 
+            if self._cancel or self._restart_requested:
+                break
             if not isinstance(messages, list):
                 messages = [messages]
 
@@ -925,7 +950,10 @@ class DbCheckManager:
                 return True
             return await self._check_one(client, decoded.get("chat_id"), decoded.get("msg_id"))
         except FloodWait as e:
-            await asyncio.sleep(e.value)
+            for _ in range(int(e.value)):
+                if self._cancel:
+                    return None
+                await asyncio.sleep(1)
             return await self._check_message(client, stream_hash)
         except Exception:
             return None
@@ -941,7 +969,10 @@ class DbCheckManager:
                 return False
             return True
         except FloodWait as e:
-            await asyncio.sleep(e.value)
+            for _ in range(int(e.value)):
+                if self._cancel:
+                    return None
+                await asyncio.sleep(1)
             return await self._check_one(client, str(chat_id).replace("-100", ""), msg_id)
         except Exception:
             return None

@@ -104,6 +104,9 @@ async def write_batch(manager, rows: list, committed) -> None:
         groups.setdefault(_title_key(document), []).append((row, document))
 
     for items in groups.values():
+        #----- Stop between titles; unwritten files are picked up again on resume
+        if manager._cancel or manager._restart_requested:
+            return
         saved = []
         async with db_lock, manager._db_lock:
             known = await existing_sources(db, items[0][0]["channel"], [r["msg_id"] for r, _ in items])

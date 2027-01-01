@@ -74,14 +74,19 @@ def _cache_get(store: dict, key):
     return True, value
 
 
+_ABANDONED = object()
+
+
 async def cached_call(store: dict, key, ns: str, producer):
     hit, value = _cache_get(store, key)
     if hit:
         return value
     flight_key = (ns, key)
-    fut = _INFLIGHT.get(flight_key)
-    if fut is not None:
-        return await fut
+    while (fut := _INFLIGHT.get(flight_key)) is not None:
+        #----- Shielded: one caller being cancelled must not cancel the others
+        value = await asyncio.shield(fut)
+        if value is not _ABANDONED:
+            return value
     fut = asyncio.get_running_loop().create_future()
     _INFLIGHT[flight_key] = fut
     try:
@@ -91,6 +96,11 @@ async def cached_call(store: dict, key, ns: str, producer):
         if not fut.done():
             fut.set_exception(e)
             fut.exception()
+        raise
+    except asyncio.CancelledError:
+        #----- A stopped scan: release the waiters so one of them looks it up again
+        _INFLIGHT.pop(flight_key, None)
+        fut.set_result(_ABANDONED)
         raise
     store[key] = (time.monotonic(), result)
     _INFLIGHT.pop(flight_key, None)

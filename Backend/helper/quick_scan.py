@@ -145,8 +145,12 @@ async def scan_channel(manager, chat_id: int, ch_key: str, first_id: int, last_i
             else:
                 counters["indexed"] += 1
                 if SettingsManager.current().cleanup_captions or has_raw_ref(message.caption):
-                    async with edit_locks[id(bot)]:
-                        await stamp_caption_with_id(message, row["metadata_info"])
+                    async def stamp():
+                        async with edit_locks[id(bot)]:
+                            await stamp_caption_with_id(message, row["metadata_info"])
+
+                    if not stopped():
+                        await manager.until_stopped(stamp())
 
         await write_batch(manager, rows, committed)
 
@@ -158,14 +162,17 @@ async def scan_channel(manager, chat_id: int, ch_key: str, first_id: int, last_i
             bounds = reserve()
             if bounds is None:
                 return
-            messages = await fetch(bot, bounds)
+            messages = await manager.until_stopped(fetch(bot, bounds))
+            if stopped():
+                return
             if messages is None:
                 #----- Hand the range to another bot and retire this one
                 retry.append(bounds)
                 return
             known = await existing_sources(
                 manager._db, channel, [m.id for m in messages if m.video or m.document])
-            rows = await asyncio.gather(*(process(limit, bot, m, known) for m in messages))
+            rows = await manager.until_stopped(
+                asyncio.gather(*(process(limit, bot, m, known) for m in messages)))
             if not stopped():
                 await save(bot, [r for r in rows if r is not None], messages)
             if stopped():
