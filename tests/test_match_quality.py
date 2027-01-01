@@ -394,7 +394,7 @@ _REVIEW = {"reasons": [{"code": "tie", "text": "2 titles share the name 'Leo'"}]
 def test_insert_flags_doc_once_and_notifies_once(monkeypatch):
     d = _db()
     notices = []
-    monkeypatch.setattr(match_review, "queue_owner_notice", lambda doc, col, review: notices.append(doc["title"]))
+    monkeypatch.setattr(match_review, "queue_owner_notice", lambda doc, col, review, db_index=1: notices.append(doc["title"]))
 
     async def go():
         for i in (1, 2):
