@@ -19,6 +19,8 @@ class QualityDetail(BaseModel):
     id: str
     name: str
     size: str
+    #----- Exact size of a single file; split files keep it per part
+    size_bytes: Optional[int] = None
     group_key: Optional[str] = None
     parts: Optional[List[QualityPart]] = None
 

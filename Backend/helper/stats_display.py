@@ -6,6 +6,23 @@ _CACHE_AT = 0.0
 CACHE_SECONDS = 600
 
 
+def _text_size_bytes() -> dict:
+    """Bytes from a stored label like "2.15GB" (1024-based), for files saved
+    before size_bytes was recorded. Anything unreadable counts as 0."""
+    return {"$let": {
+        "vars": {"found": {"$regexFind": {
+            "input": {"$convert": {"input": "$files.size", "to": "string", "onError": "", "onNull": ""}},
+            "regex": r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)i?B\s*$", "options": "i"}}},
+        "in": {"$cond": [{"$eq": ["$$found", None]}, 0, {"$toLong": {"$multiply": [
+            {"$convert": {"input": {"$arrayElemAt": ["$$found.captures", 0]}, "to": "double", "onError": 0}},
+            {"$switch": {"branches": [
+                {"case": {"$eq": [{"$toUpper": {"$arrayElemAt": ["$$found.captures", 1]}}, unit]},
+                 "then": 1024 ** power}
+                for power, unit in enumerate("KMGT", 1)], "default": 1}},
+        ]}}]},
+    }}
+
+
 def file_size_pipeline(media_type):
     pipeline = []
     if media_type == "tv":
@@ -18,7 +35,7 @@ def file_size_pipeline(media_type):
         {"$project": {"files": {"$ifNull": ["$telegram.parts", "$telegram"]}}},
         {"$project": {"bytes": {"$cond": [
             {"$and": [{"$isNumber": "$files.size_bytes"}, {"$gt": ["$files.size_bytes", 0]}]},
-            "$files.size_bytes", 0]}}},
+            "$files.size_bytes", _text_size_bytes()]}}},
         {"$group": {"_id": None, "files": {"$sum": 1}, "bytes": {"$sum": "$bytes"},
                     "unknown": {"$sum": {"$cond": [{"$gt": ["$bytes", 0]}, 0, 1]}}}},
     ])
@@ -205,14 +222,14 @@ async def collect_stats(db, refresh=False):
         "ram": memory_status(),
         "uptime": get_readable_time(int(time.time() - StartTime)),
         "tv_shows": totals["series"],
-        "media_size": f"{totals['media_size_bytes'] / 1e12:.2f} TB",
+        "media_size": format_media_size(totals["media_size_bytes"]),
         "db_size": get_readable_file_size(size) if size is not None else "Unavailable",
         "auth_channels": len(SettingsManager.current().auth_channels),
         "manual_channels": len(SettingsManager.current().manual_channels),
     }
 
 
-def format_media_size(total_bytes, unknown):
-    # Decimal terabytes, consistently across dashboard, settings, and /stats.
-    label = f"{total_bytes / 1_000_000_000_000:.2f} TB"
-    return label
+def format_media_size(total_bytes):
+    #----- 1024-based like the per-file sizes, on the dashboard, library, settings and /stats
+    from Backend.helper.pyro import get_readable_file_size
+    return get_readable_file_size(int(total_bytes))
